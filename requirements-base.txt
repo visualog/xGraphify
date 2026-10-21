@@ -1,0 +1,2 @@
+# Download only; do not install this unpatched base wheel for the hub runtime.
+graphifyy==0.9.92 --hash=sha256:9722846e627a369150107dd792145c3e3a53e3d3da46f7a7bff9f96b75da857c

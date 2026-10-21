@@ -1,0 +1,29 @@
+# Local environments and downloaded/build artifacts
+.venv/
+.downloads/
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+
+# Private, machine-local hub data. Never commit these trees.
+/input/
+/runtime/
+/projects/
+/global/
+/graphify-out/
+/evidence/
+/knowledge/
+
+# Credentials and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.codex/
+.agents/
+AGENTS.override.md

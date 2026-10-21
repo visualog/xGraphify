@@ -1,0 +1,782 @@
+--- a/graphify/__main__.py
++++ b/graphify/__main__.py
+@@ -1,3 +1,4 @@
++# Modified by xGraphify: local security isolation; 2026-10-21.
+ """graphify CLI - `graphify install` sets up the Claude Code skill."""
+ 
+ from __future__ import annotations
+@@ -756,6 +757,12 @@
+     duration of a running test's setup/call/teardown, so this only ever
+     skips the pin inside an actual test, never a real invocation.
+     """
++    # Isolation intentionally ignores PYTHONHASHSEED. Do not pretend a restart
++    # can pin it, and never weaken isolation to recover ordering stability.
++    # This local deployment prioritizes safe imports; graph byte determinism
++    # across isolated processes is not guaranteed.
++    if sys.flags.isolated:
++        return
+     if len(sys.argv) < 2 or sys.argv[1] not in _HASHSEED_PINNED_COMMANDS:
+         return
+     if "PYTHONHASHSEED" in os.environ or "PYTEST_CURRENT_TEST" in os.environ:
+@@ -768,7 +775,7 @@
+         # `python.exe <that .exe path>` fails outright with "can't open
+         # file" -- every command this function touches (#3779).
+         _reexec(
+-            [sys.executable, "-m", "graphify", *sys.argv[1:]],
++            [sys.executable, *(["-I"] if sys.flags.isolated else []), "-m", "graphify", *sys.argv[1:]],
+             {**os.environ, "PYTHONHASHSEED": "0"},
+         )
+     except OSError:
+--- a/graphify/hooks.py
++++ b/graphify/hooks.py
+@@ -1,3 +1,4 @@
++# Modified by xGraphify: local security isolation; 2026-10-21.
+ # git hook integration - install/uninstall graphify post-commit and post-checkout hooks
+ from __future__ import annotations
+ import os
+@@ -35,23 +36,10 @@
+ _GFY_PROBE="import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('graphify') else 1)"
+ GRAPHIFY_PYTHON=""
+ _PINNED='__PINNED_PYTHON__'
+-if [ -n "$_PINNED" ] && [ -x "$_PINNED" ] && "$_PINNED" -c "$_GFY_PROBE" 2>/dev/null; then
++if [ -n "$_PINNED" ] && [ -x "$_PINNED" ] && "$_PINNED" -I -c "$_GFY_PROBE" 2>/dev/null; then
+     GRAPHIFY_PYTHON="$_PINNED"
+ fi
+-# Second probe: read graphify-out/.graphify_python (written by the skill and
+-# CLI; survives uv-tool reinstalls and is the same source the README documents).
+-if [ -z "$GRAPHIFY_PYTHON" ]; then
+-    _GFY_PYTHON_FILE="graphify-out/.graphify_python"
+-    if [ -f "$_GFY_PYTHON_FILE" ]; then
+-        _FROM_FILE=$(cat "$_GFY_PYTHON_FILE" 2>/dev/null | tr -d '[:space:]')
+-        case "$_FROM_FILE" in
+-            *[!a-zA-Z0-9/_.@:\\\\-]*) _FROM_FILE="" ;;  # allowlist (covers Windows paths)
+-        esac
+-        if [ -n "$_FROM_FILE" ] && [ -x "$_FROM_FILE" ] && "$_FROM_FILE" -c "$_GFY_PROBE" 2>/dev/null; then
+-            GRAPHIFY_PYTHON="$_FROM_FILE"
+-        fi
+-    fi
+-fi
++# Checkout interpreter markers are data, never command authority.
+ # Third probe: resolve via the graphify launcher on PATH.
+ if [ -z "$GRAPHIFY_PYTHON" ]; then
+     GRAPHIFY_BIN=$(command -v graphify 2>/dev/null)
+@@ -61,9 +49,9 @@
+         # return the launcher path WITHOUT the .exe suffix, so this cannot key
+         # on the extension.
+         _GFY_BINDIR=$(dirname "$GRAPHIFY_BIN")
+-        if [ -x "$_GFY_BINDIR/../python.exe" ] && "$_GFY_BINDIR/../python.exe" -c "$_GFY_PROBE" 2>/dev/null; then
++        if [ -x "$_GFY_BINDIR/../python.exe" ] && "$_GFY_BINDIR/../python.exe" -I -c "$_GFY_PROBE" 2>/dev/null; then
+             GRAPHIFY_PYTHON="$_GFY_BINDIR/../python.exe"
+-        elif [ -x "$_GFY_BINDIR/python.exe" ] && "$_GFY_BINDIR/python.exe" -c "$_GFY_PROBE" 2>/dev/null; then
++        elif [ -x "$_GFY_BINDIR/python.exe" ] && "$_GFY_BINDIR/python.exe" -I -c "$_GFY_PROBE" 2>/dev/null; then
+             GRAPHIFY_PYTHON="$_GFY_BINDIR/python.exe"
+         fi
+     fi
+@@ -92,7 +80,7 @@
+         case "$GRAPHIFY_PYTHON" in
+             *[!a-zA-Z0-9/_.@:\\\\-]*) GRAPHIFY_PYTHON="" ;;
+         esac
+-        if [ -n "$GRAPHIFY_PYTHON" ] && ! "$GRAPHIFY_PYTHON" -c "$_GFY_PROBE" 2>/dev/null; then
++        if [ -n "$GRAPHIFY_PYTHON" ] && ! "$GRAPHIFY_PYTHON" -I -c "$_GFY_PROBE" 2>/dev/null; then
+             GRAPHIFY_PYTHON=""
+         fi
+     fi
+@@ -121,7 +109,7 @@
+         [ -n "$_GFY_TOOLS" ] || continue
+         for _GFY_CAND in "$_GFY_TOOLS"/*/bin/python "$_GFY_TOOLS"/*/Scripts/python.exe; do
+             [ -x "$_GFY_CAND" ] || continue
+-            if "$_GFY_CAND" -c "$_GFY_PROBE" 2>/dev/null; then
++            if "$_GFY_CAND" -I -c "$_GFY_PROBE" 2>/dev/null; then
+                 GRAPHIFY_PYTHON="$_GFY_CAND"
+                 break 2
+             fi
+@@ -130,9 +118,9 @@
+ fi
+ # Last resort: try python3 / python (works for system/venv installs on PATH).
+ if [ -z "$GRAPHIFY_PYTHON" ]; then
+-    if command -v python3 >/dev/null 2>&1 && python3 -c "$_GFY_PROBE" 2>/dev/null; then
++    if command -v python3 >/dev/null 2>&1 && python3 -I -c "$_GFY_PROBE" 2>/dev/null; then
+         GRAPHIFY_PYTHON="python3"
+-    elif command -v python >/dev/null 2>&1 && python -c "$_GFY_PROBE" 2>/dev/null; then
++    elif command -v python >/dev/null 2>&1 && python -I -c "$_GFY_PROBE" 2>/dev/null; then
+         GRAPHIFY_PYTHON="python"
+     else
+         echo "[graphify hook] could not locate a Python with graphify installed. Add the graphify bin dir to PATH or re-run 'graphify hook install' from the env where graphify lives." >&2
+@@ -369,7 +357,7 @@
+ except OSError:
+     _out = subprocess.DEVNULL
+ _kw = dict(stdout=_out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, cwd=os.getcwd(), close_fds=True)
+-_cmd = [sys.executable, '-c', _src]
++_cmd = [sys.executable, '-I', '-c', _src]
+ if os.name == 'nt':
+     _flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+     try:
+@@ -391,7 +379,7 @@
+     returns the instant the child is spawned, so the git hook never blocks.
+     """
+     launcher = _LAUNCHER_TEMPLATE.replace("__REBUILD_BODY__", rebuild_body)
+-    return '"$GRAPHIFY_PYTHON" -c "' + launcher + '"\n'
++    return '"$GRAPHIFY_PYTHON" -I -c "' + launcher + '"\n'
+ 
+ 
+ # Skip the rebuild inside a linked worktree (git worktree add), shared by both
+@@ -995,9 +983,9 @@
+         # unquoted "C:\\Users\\First Last\\...\\python.exe" would split into two
+         # words and the driver would never run (#2166). The same allowlist keeps
+         # '$' and backticks out, so double quotes cannot introduce expansion.
+-        driver = f'"{pinned}" -m graphify merge-driver %O %A %B'
++        driver = f'"{pinned}" -I -m graphify merge-driver %O %A %B'
+     else:
+-        driver = "graphify merge-driver %O %A %B"
++        raise RuntimeError("A trusted isolated Python is required for the merge driver")
+     try:
+         for key, value in (
+             ("merge.graphify.name", "graphify graph.json union merge"),
+@@ -1110,6 +1098,8 @@
+         viz_export = ""
+ 
+     pinned = _pinned_python()
++    if not pinned:
++        raise RuntimeError("Hook installation requires a pinnable trusted isolated Python; no hooks were written")
+     hook = _HOOK_SCRIPT.replace("__PINNED_PYTHON__", pinned).replace("__VIZ_LIMIT_EXPORT__", viz_export)
+     checkout = _CHECKOUT_SCRIPT.replace("__PINNED_PYTHON__", pinned).replace("__VIZ_LIMIT_EXPORT__", viz_export)
+     merge_hook = _MERGE_SCRIPT.replace("__PINNED_PYTHON__", pinned).replace("__VIZ_LIMIT_EXPORT__", viz_export)
+--- a/graphify/install.py
++++ b/graphify/install.py
+@@ -1,3 +1,4 @@
++# Modified by xGraphify: local security isolation; 2026-10-21.
+ """graphify install/uninstall subsystem.
+ 
+ The per-platform skill/hook installers and uninstallers, extracted verbatim from
+@@ -23,6 +24,8 @@
+ import stat
+ import sys
+ import threading
++import tempfile
++import uuid
+ import time
+ from pathlib import Path
+ from typing import NoReturn
+@@ -146,26 +149,146 @@
+             _release_skill_lock(fh)
+ 
+ 
++
++@contextlib.contextmanager
++def _project_skill_parent(skill_dst: Path, project_dir: Path):
++    """Keep the destination directory anchored for the complete project copy."""
++    root = project_dir.absolute()
++    parts = skill_dst.absolute().parent.relative_to(root).parts
++    if os.name == "nt":
++        raise RuntimeError("This reviewed local project installer requires POSIX directory handles")
++    descriptor = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
++    try:
++        for part in parts:
++            try:
++                os.mkdir(part, dir_fd=descriptor)
++            except FileExistsError:
++                pass
++            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=descriptor)
++            os.close(descriptor)
++            descriptor = child
++        yield descriptor
++    finally:
++        os.close(descriptor)
++
++
++def _atomic_skill_bytes(destination: Path, data: bytes, mode: int = 0o644, *, parent_fd=None) -> None:
++    """Never open predictable backup/temp destinations for writing.
++
++    Global shared parent links remain supported. Project descendants are
++    separately rejected/created by _project_skill_parent before installation.
++    Final symlinks are atomically replaced, not followed.
++    """
++    if os.name == "nt":
++        descriptor, temporary = tempfile.mkstemp(prefix=".graphify-", dir=destination.parent)
++        try:
++            with os.fdopen(descriptor, "wb") as stream:
++                stream.write(data)
++                stream.flush()
++                os.fsync(stream.fileno())
++            os.chmod(temporary, mode)
++            _os_replace_with_fallback(temporary, destination)
++        finally:
++            Path(temporary).unlink(missing_ok=True)
++        return
++    # Global paths are user-controlled and may intentionally share a directory
++    # through a symlink. Project callers MUST pass the continuously held fd.
++    parent = parent_fd if parent_fd is not None else os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY)
++    temporary = ".graphify-" + uuid.uuid4().hex
++    try:
++        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
++                             mode, dir_fd=parent)
++        try:
++            with os.fdopen(descriptor, "wb") as stream:
++                stream.write(data)
++                stream.flush()
++                os.fsync(stream.fileno())
++                os.fchmod(stream.fileno(), mode)
++            os.replace(temporary, destination.name, src_dir_fd=parent, dst_dir_fd=parent)
++        finally:
++            try:
++                os.unlink(temporary, dir_fd=parent)
++            except FileNotFoundError:
++                pass
++    finally:
++        if parent_fd is None:
++            os.close(parent)
++
++
++def _atomic_skill_copy(source: Path, destination: Path) -> None:
++    _atomic_skill_bytes(destination, source.read_bytes(), stat.S_IMODE(source.stat().st_mode))
++
++
++def _remove_skill_entry(name, parent_fd):
++    try:
++        info = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
++    except FileNotFoundError:
++        return
++    if stat.S_ISDIR(info.st_mode):
++        if not shutil.rmtree.avoids_symlink_attacks:
++            raise RuntimeError("Safe directory removal is unavailable")
++        shutil.rmtree(name, dir_fd=parent_fd)
++    else:
++        os.unlink(name, dir_fd=parent_fd)
++
++
++def _copy_skill_tree_at(source, parent_fd):
++    for entry in source.iterdir():
++        if entry.is_symlink():
++            raise ValueError("Packaged references cannot contain symlinks")
++        if entry.is_dir():
++            os.mkdir(entry.name, dir_fd=parent_fd)
++            child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
++            try:
++                _copy_skill_tree_at(entry, child)
++            finally:
++                os.close(child)
++        else:
++            _atomic_skill_bytes(Path(entry.name), entry.read_bytes(), parent_fd=parent_fd)
++
++
++def _copy_project_skill(skill_dst, skill_src, refs_src, project_dir):
++    # Validation and writes share the same handles. Replacing any ancestor
++    # pathname after validation cannot redirect writes outside the held tree.
++    with _project_skill_parent(skill_dst, project_dir) as parent_fd:
++        with _skill_lock(skill_dst.parent):
++            try:
++                descriptor = os.open(skill_dst.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
++            except FileNotFoundError:
++                previous = None
++            else:
++                with os.fdopen(descriptor, "rb") as stream:
++                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
++                        raise ValueError("Project SKILL.md must be regular")
++                    previous = stream.read()
++            if refs_src is not None:
++                staged = ".graphify-refs-" + uuid.uuid4().hex
++                os.mkdir(staged, dir_fd=parent_fd)
++                child = os.open(staged, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
++                try:
++                    _copy_skill_tree_at(refs_src, child)
++                except BaseException:
++                    _remove_skill_entry(staged, parent_fd)
++                    raise
++                finally:
++                    os.close(child)
++                try:
++                    _remove_skill_entry("references", parent_fd)
++                    os.replace(staged, "references", src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
++                finally:
++                    _remove_skill_entry(staged, parent_fd)
++            else:
++                _remove_skill_entry("references", parent_fd)
++            current = skill_src.read_bytes()
++            if previous is not None and previous != current:
++                _atomic_skill_bytes(skill_dst.with_suffix(".md.bak"), previous, parent_fd=parent_fd)
++            _atomic_skill_bytes(skill_dst, current, stat.S_IMODE(skill_src.stat().st_mode), parent_fd=parent_fd)
++            _atomic_skill_bytes(Path(".graphify_version"), __version__.encode(), parent_fd=parent_fd)
++    print(f"  skill installed  ->  {skill_dst}")
++    return skill_dst
++
+ def _write_version_stamp(skill_dst: Path, version: str) -> None:
+-    """Atomically write ``.graphify_version`` beside ``skill_dst``.
+-
+-    Matches the SKILL.md install path: temp file in the same directory, then
+-    ``os.replace``. Unlike ``Path.write_text`` (and unlike
+-    ``paths.write_text_atomic``, which resolves through symlinks), ``os.replace``
+-    replaces a managed symlink in place — consistent with SKILL.md /
+-    ``references/`` and crash-safe against a half-written stamp (#3286).
+-    """
+-    version_file = skill_dst.parent / ".graphify_version"
+-    tmp = version_file.with_name(".graphify_version.tmp")
+-    try:
+-        tmp.write_text(version, encoding="utf-8")
+-        _os_replace_with_fallback(tmp, version_file)
+-    except Exception:
+-        try:
+-            tmp.unlink(missing_ok=True)
+-        except OSError:
+-            pass
+-        raise
++    _atomic_skill_bytes(skill_dst.parent / ".graphify_version", version.encode("utf-8"))
+ 
+ 
+ @functools.lru_cache(maxsize=None)
+@@ -332,6 +455,8 @@
+         sys.exit(1)
+ 
+     skill_dst = _platform_skill_destination(platform_name, project=project, project_dir=project_dir)
++    if project:
++        return _copy_project_skill(skill_dst, skill_src, refs_src, project_dir or Path("."))
+     with _skill_lock(skill_dst.parent):
+         skill_dst.parent.mkdir(parents=True, exist_ok=True)
+ 
+@@ -357,21 +482,12 @@
+         try:
+             if skill_dst.exists() and skill_dst.read_bytes() != skill_src.read_bytes():
+                 backup = skill_dst.with_suffix(skill_dst.suffix + ".bak")
+-                shutil.copy2(skill_dst, backup)
++                _atomic_skill_copy(skill_dst, backup)
+                 print(f"  previous copy    ->  {backup} (differed from the packaged skill)")
+         except OSError:
+             pass  # a failed backup must not block the install
+         # SKILL.md last (crash-safety), via an atomic temp + rename.
+-        tmp_dst = skill_dst.with_suffix(skill_dst.suffix + ".tmp")
+-        try:
+-            shutil.copy(skill_src, tmp_dst)
+-            _os_replace_with_fallback(tmp_dst, skill_dst)
+-        except Exception:
+-            try:
+-                tmp_dst.unlink(missing_ok=True)
+-            except OSError:
+-                pass
+-            raise
++        _atomic_skill_copy(skill_src, skill_dst)
+ 
+         _write_version_stamp(skill_dst, __version__)
+         print(f"  skill installed  ->  {skill_dst}")
+@@ -1181,16 +1297,7 @@
+     skill_dst = _vscode_skill_destination()
+     with _skill_lock(skill_dst.parent):
+         skill_dst.parent.mkdir(parents=True, exist_ok=True)
+-        tmp_dst = skill_dst.with_suffix(skill_dst.suffix + ".tmp")
+-        try:
+-            shutil.copy(skill_src, tmp_dst)
+-            _os_replace_with_fallback(tmp_dst, skill_dst)
+-        except Exception:
+-            try:
+-                tmp_dst.unlink(missing_ok=True)
+-            except OSError:
+-                pass
+-            raise
++        _atomic_skill_copy(skill_src, skill_dst)
+         # Progressive-capable: install the packaged references/ sidecar when present.
+         refs_src = Path(__file__).parent / "skills" / refs_bundle / "references"
+         if refs_src.exists():
+--- a/graphify/skill-codex.md
++++ b/graphify/skill-codex.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ ---
+ name: graphify
+ description: "Use for any question about a codebase, its architecture, file relationships, or project content — especially when graphify-out/ exists, where the question should be treated as a graphify query first. Turns any input (code, docs, papers, images, videos) into a persistent knowledge graph with god nodes, community detection, and query/path/explain tools."
+@@ -65,60 +66,26 @@
+ ### Step 1 - Ensure graphify is installed
+ 
+ ```bash
+-# Detect the correct Python interpreter (handles uv tool, pipx, venv, system installs)
+-PYTHON=""
+-GRAPHIFY_BIN=$(which graphify 2>/dev/null)
+-# 1. uv tool installs — most reliable on modern Mac/Linux
+-if [ -z "$PYTHON" ] && command -v uv >/dev/null 2>&1; then
+-    _UV_PY=$(uv tool run --from graphifyy python -c "import sys; print(sys.executable)" 2>/dev/null)
+-    if [ -n "$_UV_PY" ]; then PYTHON="$_UV_PY"; fi
+-fi
+-# 2. Read shebang from graphify binary (pipx and direct pip installs)
+-if [ -z "$PYTHON" ] && [ -n "$GRAPHIFY_BIN" ]; then
+-    _SHEBANG=$(head -1 "$GRAPHIFY_BIN" | tr -d '#!')
+-    case "$_SHEBANG" in
+-        *[!a-zA-Z0-9/_.@-]*) ;;
+-        *) "$_SHEBANG" -c "import graphify" 2>/dev/null && PYTHON="$_SHEBANG" ;;
+-    esac
+-fi
+-# 3. Fall back to python3
+-if [ -z "$PYTHON" ]; then PYTHON="python3"; fi
+-if ! "$PYTHON" -c "import graphify" 2>/dev/null; then
+-    if command -v uv >/dev/null 2>&1; then
+-        uv tool install --upgrade graphifyy -q 2>&1 | tail -3
+-        _UV_PY=$(uv tool run --from graphifyy python -c "import sys; print(sys.executable)" 2>/dev/null)
+-        if [ -n "$_UV_PY" ]; then PYTHON="$_UV_PY"; fi
+-    else
+-        "$PYTHON" -m pip install graphifyy -q 2>/dev/null \
+-          || "$PYTHON" -m pip install graphifyy -q --break-system-packages 2>&1 | tail -3
+-    fi
+-fi
+-# Write interpreter path for all subsequent steps (persists across invocations)
++PYTHON="/absolute/path/to/xGraphify/.venv/bin/python"
++test -x "$PYTHON" || { echo "Reviewed isolated runtime is missing; stop." >&2; exit 1; }
++"$PYTHON" -I -c "import graphify"
+ mkdir -p graphify-out
+-"$PYTHON" -c "import sys; open('graphify-out/.graphify_python', 'w', encoding='utf-8').write(sys.executable)"
+-# Save scan root so `graphify update` (no args) knows where to look next time.
+-# The scan path is passed through a quoted heredoc, never substituted into the
+-# command line itself: a bare `cd <path>` (or an unquoted heredoc, which
+-# still expands $()/backticks in its body) would let a malicious path execute
+-# as shell code the moment this line runs.
+-"$PYTHON" -c "import os, sys; out_path = os.path.abspath('graphify-out/.graphify_root'); os.chdir(sys.stdin.readline().rstrip('\n')); open(out_path, 'w', encoding='utf-8').write(os.getcwd())" <<'GRAPHIFY_ROOT_EOF'
+-INPUT_PATH
+-GRAPHIFY_ROOT_EOF
+ ```
+ 
+ If the import succeeds, print nothing and move straight to Step 2.
+ 
+-**In every subsequent bash block, replace `python3` with `$(cat graphify-out/.graphify_python)` to use the correct interpreter.**
++**In every subsequent bash block, use the fixed isolated Python shown below; never execute checkout markers. Replace `python3` with `/absolute/path/to/xGraphify/.venv/bin/python -I` to use the correct interpreter.**
+ 
+ ### Step 2 - Detect files
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from graphify.detect import detect
+ from pathlib import Path
+ from graphify.paths import out_path
+ from graphify.watch import _read_build_excludes, _read_build_gitignore
++Path('graphify-out/.graphify_root').write_text(str(Path('INPUT_PATH').resolve()), encoding='utf-8')
+ result = detect(Path('INPUT_PATH'), extra_excludes=_read_build_excludes(out_path()), gitignore=_read_build_gitignore(out_path()))
+ # Write the sidecar from Python, not a shell redirect, so the same block renders
+ # on PowerShell hosts without console-encoding drift (#2528).
+@@ -180,7 +147,7 @@
+ For any code files detected, run AST extraction in parallel with Part B subagents:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from graphify.extract import collect_files, extract
+ from pathlib import Path
+@@ -209,7 +176,7 @@
+ **Fast path:** If detection found zero docs, papers, and images (code-only corpus), skip Part B entirely and go straight to Part C. AST handles code - there is nothing for semantic subagents to do. **First write an empty semantic file** so Part C's merge has its input (it reads `.graphify_semantic.json` unconditionally; without this a code-only run hits `FileNotFoundError`):
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ Path('graphify-out/.graphify_semantic.json').write_text(json.dumps({'nodes':[],'edges':[],'hyperedges':[],'input_tokens':0,'output_tokens':0}), encoding='utf-8')
+@@ -231,7 +198,7 @@
+ SPEC_PATH below is the **absolute** path of the `references/extraction-spec.md` that ships beside this SKILL.md — the same file Step B2 loads and hands to every subagent. It is the extraction prompt, so cache entries are attributed to it: when a graphify upgrade changes the prompt, entries produced by the old one are re-extracted instead of replayed, and unchanged prompts keep their entries (#1939). Substitute the real path in both Step B0 and Step B3 — pass the same one to each, and do not drop the argument.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from graphify.cache import check_semantic_cache
+ from pathlib import Path
+@@ -304,7 +271,7 @@
+ 
+ Merge all chunk files into `.graphify_semantic_new.json`. **After each Agent call completes, read the real token counts from the Agent tool result's `usage` field and write them back into the chunk JSON before merging** — the chunk JSON itself always has placeholder zeros. Then run:
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json, glob
+ from pathlib import Path
+ 
+@@ -328,7 +295,7 @@
+ 
+ Save new results to cache. Pass the same SPEC_PATH as Step B0 — it stamps each entry with the prompt that produced it, and a write under a different prompt than the read lands where the next run won't look (#1939):
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from graphify.cache import save_semantic_cache
+ from pathlib import Path
+@@ -342,7 +309,7 @@
+ 
+ Merge cached + new results into `graphify-out/.graphify_semantic.json`:
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ 
+@@ -375,7 +342,7 @@
+ #### Part C - Merge AST + semantic into final extraction
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from pathlib import Path
+ 
+@@ -424,7 +391,7 @@
+ 
+ ```bash
+ mkdir -p graphify-out
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from graphify.build import build_from_json
+ from graphify.cluster import cluster, score_all
+@@ -486,7 +453,7 @@
+ A non-destructive diagnostic on the extraction, before labeling. It surfaces edge collapse, dangling/missing endpoints, and self-loops — the silent-corruption modes of incremental updates and AST/LLM id mismatches. Read-only; never aborts.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ from graphify.diagnostics import diagnose_extraction, format_diagnostic_report
+@@ -514,7 +481,7 @@
+ Then regenerate the report and save the labels for the visualizer:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from graphify.build import build_from_json
+ from graphify.cluster import score_all
+@@ -585,7 +552,7 @@
+ ### Step 9 - Save manifest, update cost tracker, clean up, and report
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ from datetime import datetime, timezone
+@@ -688,21 +655,7 @@
+ 
+ ## Interpreter guard for subcommands
+ 
+-Before running any subcommand below (`--update`, `--cluster-only`, `query`, `path`, `explain`, `add`), check that `.graphify_python` exists. If it's missing (e.g. user deleted `graphify-out/`), re-resolve the interpreter first:
+-
+-```bash
+-if [ ! -f graphify-out/.graphify_python ]; then
+-    GRAPHIFY_BIN=$(which graphify 2>/dev/null)
+-    if [ -n "$GRAPHIFY_BIN" ]; then
+-        PYTHON=$(head -1 "$GRAPHIFY_BIN" | tr -d '#!')
+-        case "$PYTHON" in *[!a-zA-Z0-9/_.@-]*) PYTHON="python3" ;; esac
+-    else
+-        PYTHON="python3"
+-    fi
+-    mkdir -p graphify-out
+-    "$PYTHON" -c "import sys; open('graphify-out/.graphify_python', 'w', encoding='utf-8').write(sys.executable)"
+-fi
+-```
++This reviewed local deployment resolves every command to the fixed, trusted isolated runtime `/absolute/path/to/xGraphify/.venv/bin/python -I`. Never execute or trust `graphify-out/.graphify_python`. Do not install, upgrade, change global settings, or write original project files. Use the project MCP tools for the central graph and source verification; write graph outputs and native learning only under `/absolute/path/to/xGraphify`.
+ 
+ ## For --update and --cluster-only
+ 
+--- a/graphify/skills/codex/references/add-watch.md
++++ b/graphify/skills/codex/references/add-watch.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ # graphify reference: add a URL and watch a folder
+ 
+ Load this when the user ran `/graphify add <url>` or passed `--watch`. Neither is part of the default build.
+@@ -7,7 +8,7 @@
+ Fetch a URL and add it to the corpus, then update the graph.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys
+ from graphify.ingest import ingest
+ from pathlib import Path
+@@ -41,7 +42,7 @@
+ Start a background watcher that monitors a folder and auto-updates the graph when files change.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -m graphify.watch "$(cat graphify-out/.graphify_root)" --debounce 3
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -m graphify.watch "$(cat graphify-out/.graphify_root)" --debounce 3
+ ```
+ 
+ This watches the same folder graphify extracted, read from the trusted `graphify-out/.graphify_root` that Step 1 resolved - there is no path to substitute, so a scan root containing shell metacharacters can never be re-interpreted here. Behavior depends on what changed:
+--- a/graphify/skills/codex/references/exports.md
++++ b/graphify/skills/codex/references/exports.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ # graphify reference: extra exports and benchmark
+ 
+ Load this when the user passed one of the export flags (`--wiki`, `--neo4j`, `--neo4j-push`, `--falkordb`, `--falkordb-push`, `--svg`, `--graphml`, `--mcp`), or when the corpus is large enough for the token-reduction benchmark. Each step runs only for its own flag.
+@@ -63,18 +64,18 @@
+ ### Step 7d - MCP server (only if --mcp flag)
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -m graphify.serve graphify-out/graph.json
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -m graphify.serve graphify-out/graph.json
+ ```
+ 
+ This starts a stdio MCP server that exposes tools: `query_graph`, `get_node`, `get_neighbors`, `get_community`, `god_nodes`, `graph_stats`, `shortest_path`. Add to Claude Desktop or any MCP-compatible agent orchestrator so other agents can query the graph live.
+ 
+-To configure in Claude Desktop, add to `claude_desktop_config.json`. Claude Desktop can't run `$(...)`, and under `uv tool install` the system `python3` can't import graphify — so set `command` to the **absolute interpreter path** printed by `cat graphify-out/.graphify_python`:
++For this reviewed deployment, keep existing app configuration unchanged and use its central MCP connection. If configuring a separate client is explicitly requested, use the fixed trusted interpreter below. Never derive an executable from a checkout marker:
+ ```json
+ {
+   "mcpServers": {
+     "graphify": {
+-      "command": "<absolute path from: cat graphify-out/.graphify_python>",
+-      "args": ["-m", "graphify.serve", "/absolute/path/to/graphify-out/graph.json"]
++      "command": "/absolute/path/to/xGraphify/.venv/bin/python",
++      "args": ["-I", "-m", "graphify.serve", "/absolute/path/to/graphify-out/graph.json"]
+     }
+   }
+ }
+--- a/graphify/skills/codex/references/query.md
++++ b/graphify/skills/codex/references/query.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ # graphify reference: query, path, explain
+ 
+ Load this when the user asks a question against an existing graph, or runs `/graphify path` or `/graphify explain`. The core's query stub points here for the full traversal flow. These flows use the `graphify query` CLI when it is available and fall back to an inline NetworkX traversal otherwise.
+@@ -11,7 +12,7 @@
+ 
+ First check the graph exists:
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ from pathlib import Path
+ if not Path('graphify-out/graph.json').exists():
+     print('ERROR: No graph found. Run /graphify <path> first to build the graph.')
+@@ -28,7 +29,7 @@
+ 
+ 1. Extract the token vocabulary from node labels:
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json, re
+ from pathlib import Path
+ data = json.loads(Path('graphify-out/graph.json').read_text(encoding='utf-8'))
+@@ -77,7 +78,7 @@
+ 5. If the graph lacks enough information, say so - do not hallucinate edges.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from networkx.readwrite import json_graph
+ from pathlib import Path
+@@ -174,7 +175,7 @@
+ After writing the answer, save it back into the graph so it improves future queries. Include the expanded tokens inside the `--answer` text (e.g. `"Expanded from original query via vocab: [tokens]. Then traversed..."`) so the next `--update` extracts the expansion history as a graph node:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -m graphify save-result --question "ORIGINAL_QUESTION" --answer "ANSWER" --type query --nodes NODE1 NODE2
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -m graphify save-result --question "ORIGINAL_QUESTION" --answer "ANSWER" --type query --nodes NODE1 NODE2
+ ```
+ 
+ Replace `ORIGINAL_QUESTION` with the user's verbatim question, `ANSWER` with your full answer text (containing the expanded-token trace), `NODE1 NODE2` with the list of node labels you cited. This closes the feedback loop: the next `--update` will extract this Q&A as a node in the graph.
+@@ -200,7 +201,7 @@
+ If the CLI is unavailable, run it inline:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json, sys
+ import networkx as nx
+ from networkx.readwrite import json_graph
+@@ -252,7 +253,7 @@
+ After writing the explanation, save it back:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -m graphify save-result --question "Path from NODE_A to NODE_B" --answer "ANSWER" --type path_query --nodes NODE_A NODE_B
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -m graphify save-result --question "Path from NODE_A to NODE_B" --answer "ANSWER" --type path_query --nodes NODE_A NODE_B
+ ```
+ 
+ ---
+@@ -268,7 +269,7 @@
+ If the CLI is unavailable, run it inline:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json, sys
+ import networkx as nx
+ from networkx.readwrite import json_graph
+@@ -313,5 +314,5 @@
+ After writing the explanation, save it back:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -m graphify save-result --question "Explain NODE_NAME" --answer "ANSWER" --type explain --nodes NODE_NAME
+-```
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -m graphify save-result --question "Explain NODE_NAME" --answer "ANSWER" --type explain --nodes NODE_NAME
++```
+--- a/graphify/skills/codex/references/transcribe.md
++++ b/graphify/skills/codex/references/transcribe.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ # graphify reference: transcribe video and audio
+ 
+ Load this only when `detect` reported one or more `video` files. A corpus with no video never reads this.
+@@ -26,7 +27,7 @@
+ ```bash
+ export GRAPHIFY_WHISPER_MODEL=base  # or whatever --whisper-model the user passed (must be exported)
+ export GRAPHIFY_WHISPER_PROMPT="<the one-sentence domain hint you composed in Step 1>"
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json, os, sys
+ from pathlib import Path
+ from graphify.transcribe import transcribe_all
+--- a/graphify/skills/codex/references/update.md
++++ b/graphify/skills/codex/references/update.md
+@@ -1,3 +1,4 @@
++<!-- Modified by xGraphify: local security isolation and portable runtime placeholders; 2026-10-21. -->
+ # graphify reference: incremental update and cluster-only
+ 
+ Load this only when the user passed `--update` or `--cluster-only`. A first-time full build never reads this file.
+@@ -7,7 +8,7 @@
+ Use when you've added or modified files since the last run. Only re-extracts changed files - saves tokens and time.
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import sys, json
+ from graphify.detect import detect_incremental, save_manifest
+ from pathlib import Path
+@@ -41,7 +42,7 @@
+ Then populate `.graphify_detect.json` so Steps 3A–6 (which read it unconditionally) see the right state for an incremental run. `files` carries the changed subset (drives Step 3A AST + Step 3B0 cache check on only what changed); `all_files` carries the full corpus for any step that needs corpus-wide context:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ r = json.loads(Path('graphify-out/.graphify_incremental.json').read_text(encoding=\"utf-8\"))
+@@ -59,7 +60,7 @@
+ If new files exist, first check whether all changed files are code files:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ 
+@@ -82,7 +83,7 @@
+ ```bash
+ if [ ! -f graphify-out/.graphify_extract.json ]; then
+     echo '[graphify update] Only deletions -- creating empty extraction for merge.'
+-    $(cat graphify-out/.graphify_python) -c "
++    "/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ Path('graphify-out/.graphify_extract.json').write_text(json.dumps({'nodes':[],'edges':[],'hyperedges':[],'input_tokens':0,'output_tokens':0}), encoding='utf-8')
+@@ -94,7 +95,7 @@
+ Then:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from pathlib import Path
+ from graphify.build import build_merge
+@@ -181,7 +182,7 @@
+ After Step 4, show the graph diff:
+ 
+ ```bash
+-$(cat graphify-out/.graphify_python) -c "
++"/absolute/path/to/xGraphify/.venv/bin/python" -I -c "
+ import json
+ from graphify.analyze import graph_diff
+ from graphify.build import build_from_json
