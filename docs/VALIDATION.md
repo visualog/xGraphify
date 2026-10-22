@@ -1,5 +1,46 @@
 # Export validation
 
+## Workspace follow-up, 2026-10-23
+
+The current workspace extension passed **64 tests with no skips**. The same
+suite passed in a source-only export using the earlier isolated environment;
+this follow-up did not reinstall dependencies. Actual in-app browser checks
+covered project filtering, search, current source and canonical reads, relation
+evidence, responsive layout and live MCP receipt updates. These checks do not
+establish physical-device or assistive-technology behavior.
+
+The app-wide runtime transport remains a separate integration boundary. A
+Graphify receipt, an imported app snapshot and a live agent status are different
+observations. The earlier snapshot expiry and coverage limitations below still
+apply until a supported collector supplies fresh observations.
+
+## Workspace extension, 2026-10-22
+
+The current source export passed **59 tests with no skips** in a separate fresh
+CPython 3.14 virtual environment. Hash-pinned dependencies were installed from
+an existing offline wheel cache; no prior virtual environment, private project
+input, or live runtime was copied. Packaging reproduced the pinned local wheel
+below, `pip check` passed, and the repository's two-project synthetic lifecycle
+passed with actual stdio MCP transport.
+
+The additional tests exercise receipt ordering, bounded queues, stale leases,
+snapshot expiry, parallel session states, safe file metadata, non-Git allowlist
+fallback, inert untrusted strings, selection preservation, reduced-motion data
+updates and DOM interaction contracts. They do **not** establish actual browser
+rendering, keyboard navigation, responsive layout or assistive-technology use.
+
+Read-only loopback HTTP checks cover the workspace and native graph, official
+search, source SHA checks, and Host/Origin/private-path restrictions. A current
+Codex app connection separately produced actual search/source/new candidate/
+canonical/reuse receipts; private evidence stays outside this repository.
+Configuration-route checks for existing projects used independent stdio
+processes, not task executions in every project chat. App state in the dashboard
+is an explicit supported-tool metadata snapshot with a 120-second TTL. A
+continuous app-state collector, real agent/role identifiers and external search
+observation remain unconnected. See [OBSERVABILITY.md](OBSERVABILITY.md).
+
+The earlier export results below refer to their original revision and scope.
+
 Validated on 2026-10-21 using CPython 3.14.6, macOS arm64 and a separate local
 virtual environment. The existing operational hub and Codex configuration were
 not used as output destinations. No real project documents or lessons are

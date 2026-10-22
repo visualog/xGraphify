@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import re
+import hashlib
+from pathlib import Path
 
 
 MARKER = "graphify-project-evidence-ui-v1"
@@ -63,8 +65,10 @@ def enhance_html(raw: bytes, graph: dict, project_labels: dict[str, str]) -> byt
                    if key in supplied_nodes[nid]} for nid in sorted(node_ids)],
         "edges": edges,
     }
+    activity_js = Path(__file__).with_name('activity_ui.js').read_text()
+    activity_payload = {'revision':hashlib.sha256(json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
     injection = _STYLE + '\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
-        "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + "\n</script>\n"
+        "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + '\n' + activity_js.replace('__ACTIVITY_GRAPH__', _script_json(activity_payload)) + "\n</script>\n"
     return text.replace("</body>", injection + "</body>", 1).encode("utf-8")
 
 
@@ -180,6 +184,7 @@ function applyView(doFit) {
   visibleRelations.forEach(e=>option(picker,String(e.native_id),`${relationName(e)} · ${nodeName(e.source)} ↔ ${nodeName(e.target)}`));
   if(visibleRelations.some(e=>String(e.native_id)===priorRelation)) picker.value=priorRelation;
   summary.textContent=`표시 ${visible.length}개 노드 · 근거 관계 ${count}개 · ${communityMode?'커뮤니티 색상':'프로젝트 색상'}`;
+  if(document.dispatchEvent && typeof Event !== 'undefined') document.dispatchEvent(new Event('graphify-view-changed'));
   if(doFit && visible.length) network.fit({nodes:visible.map(n=>n.id),animation:true});
 }
 function evidenceDetails(parent, evidence) {
@@ -241,5 +246,6 @@ searchInput.addEventListener('input',event=>{
   matches.forEach(n=>{const item=el('div',n.label,'search-item');item.style.borderLeft=`3px solid ${colorFor(projectsFor(nodeMeta.get(String(n.id)))[0])}`;item.addEventListener('click',()=>{focusNode(n.id);searchResults.style.display='none';searchInput.value='';});searchResults.append(item);});
 },true);
 searchInput.addEventListener('keydown',event=>{if(event.key==='Enter' && searchResults.firstElementChild){event.preventDefault();searchResults.firstElementChild.click();}});
+try { const requested=new URLSearchParams(location.search).get('project'); if(projectIds.includes(requested))projectFilter.value=requested; } catch {}
 applyView(false);
 })();"""

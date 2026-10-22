@@ -17,8 +17,9 @@ import mcp_server
 
 class Contracts(unittest.TestCase):
     def test_seven_tool_contracts_are_bounded(self):
-        self.assertEqual([t["name"] for t in mcp_server.TOOLS], ["search_documents", "open_source",
+        self.assertEqual([t["name"] for t in mcp_server.TOOLS[:7]], ["search_documents", "open_source",
             "hub_status", "record_learning", "lesson_schema", "correct_learning", "graph_neighborhood"])
+        self.assertEqual([t['name'] for t in mcp_server.TOOLS[7:]], ['review_learning','acknowledge_reuse'])
         for tool in mcp_server.TOOLS:
             self.assertFalse(tool["inputSchema"]["additionalProperties"])
         self.assertFalse(next(t for t in mcp_server.TOOLS if t["name"] == "record_learning")["annotations"]["readOnlyHint"])
