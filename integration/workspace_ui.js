@@ -2,12 +2,12 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id), make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const {EventBuffer,EffectQueue}=GraphifyWorkspace,buffer=new EventBuffer(500),queue=new EffectQueue(20);
-const statuses={running:'작업 중 · 앱/도구 보고',waiting:'사용자 입력 대기',blocked:'차단됨',error:'오류',idle:'유휴',completed:'해당 호출 완료',unknown:'확인 불가'};
+const statuses={running:'작업 중 · 앱/도구 보고',waiting:'사용자 입력 대기',blocked:'차단됨',error:'오류',idle:'유휴',completed:'완료 보고',not_loaded:'로드되지 않음',stopped:'종료 보고',unknown:'확인 불가'};
 const stages={search:'자료 검색',source:'원문 SHA·줄 확인',record:'학습 후보 기록',canonical:'학습 조건·SHA 확인',reuse:'재사용 명시 확인'};
 const channels={mcp:'자동 MCP 계측','observed-app':'작업자 관찰 전달',replay:'합성/재생 입력'};
 const resultText={running:'실행 시작',success:'성공',empty:'결과 없음',rejected:'거부/오류',attested:'작업자 명시 확인','pending-index':'저장됨 · 색인 대기'};
 const cards=new Map();let state=null,project=null,tab='work',folder='',selectedEvent=null,paused=false,media=matchMedia('(prefers-reduced-motion: reduce)'),effect=null,timer=null,polling=false,detailVersion=null,fileVersion=null;
-let workSignature=null,timelineSignature=null,evidenceOpener=null;
+let workSignature=null,timelineSignature=null,appSignature=null,evidenceOpener=null;
 const coverageText={missing:'앱 상태 수집 미연결','expired':'앱 스냅샷 만료','not-in-page':'조회된 앱 목록에 없음','partial-status':'일부 채팅 상태 미확인','observed-subset':'조회된 채팅 범위'};
 function sessionCount(p){return p.running_sessions==null||p.waiting_sessions==null?'채팅 진행·대기 수 확인 불가':`관찰된 채팅 ${p.running_sessions} 진행 · ${p.waiting_sessions} 입력 대기`;}
 function coverage(p){return (coverageText[p.session_coverage]||'조회된 채팅 범위')+(p.observed_sessions?' · '+p.observed_sessions+'개 채팅':'');}
@@ -41,6 +41,21 @@ function renderProjects(){
  }
  $('overview-note').textContent=`등록 ${state.projects.length}개 프로젝트 · 원본 문서 ${state.knowledge_counts?.documents??'확인 불가'}개(고유 허용 경로) · 채팅 수는 조회된 일부 범위이며 미수집은 0건이 아닙니다.`;
 }
+function renderAppSync(){
+ const signature=JSON.stringify([state.snapshot,state.sessions,state.agents]);if(signature===appSignature)return;appSignature=signature;
+ const snap=state.snapshot,automatic=snap.collection_mode==='app-heartbeat';
+ const positions=['app-sessions','app-changes'].map(id=>[id,$(id).scrollTop]);
+ $('app-sync-title').textContent=`앱 도구로 조회된 채팅 ${state.sessions.length}개 · 전체 앱 범위 미보장`;
+ $('app-sync-note').textContent=`${automatic?'5분 주기 자동 조회':'명시적 조회 스냅샷'} · ${when(snap.observed_at)} · ${snap.fresh?'유효한 관찰':'만료/미연결: 현재 상태 확인 불가'} · 고정 채팅 + 최근 최대 50개. 목록 밖의 채팅을 완료나 0건으로 세지 않습니다.`;
+ $('app-sessions').replaceChildren();if(!state.sessions.length)empty($('app-sessions'),'조회된 앱 채팅이 없습니다.');
+ for(const s of state.sessions){const n=make('p');n.className='metadata-row';n.append(make('strong',s.title||s.thread_id),badge(s.status),make('small',`${s.project_label||state.projects.find(p=>p.project_id===s.project_id)?.label||'미연결 프로젝트'} · ${s.source_kind||'codex'} · ${s.thread_id}${s.collector_self_observation?' · 수집기 자신의 실행: 사용자 작업 상태 미확인':''}`));$('app-sessions').append(n);}
+ $('agent-scope').textContent=`list_agents가 반환한 현재 채팅 트리만 표시합니다. 다른 채팅의 에이전트·역할은 확인 불가입니다. ${snap.agent_scope_thread_id||''}`;
+ $('app-agents').replaceChildren();if(!state.agents?.length)empty($('app-agents'),'실제 에이전트 상태 미수집');
+ for(const a of state.agents||[]){const n=make('p');n.className='metadata-row';n.append(make('strong',a.agent_id),badge(a.status),make('small',`현재 채팅 트리 · 역할 미지정 · ${when(a.observed_at)}${a.collector_self_observation?' · 수집기 자신의 실행: 사용자 작업 상태 미확인':''}`));$('app-agents').append(n);}
+ const changes=(snap.changes||[]).slice(-30).reverse();$('app-changes').replaceChildren();if(!changes.length)empty($('app-changes'),'아직 관찰된 상태 차이가 없습니다.');
+ for(const c of changes){const n=make('p');n.className='metadata-row';const title=c.kind==='chat'?state.sessions.find(s=>s.thread_id===c.identity)?.title:null;n.append(make('strong',`${c.kind==='agent'?'에이전트':'채팅'} ${title||c.identity}`),make('span',`${statuses[c.from]||statuses.unknown} → ${statuses[c.to]||statuses.unknown}`),make('small',`${when(c.previous_observed_at)} ~ ${when(c.observed_at)} 사이 관찰 · 정확한 전환 시각 아님`));$('app-changes').append(n);}
+ for(const [id,position] of positions)$(id).scrollTop=position;
+}
 function selectProject(id){project=id;$('search-results').replaceChildren();folder='';detailVersion=null;fileVersion=null;selectedEvent=null;$('evidence').hidden=true;renderSelection();$('detail-title').focus();save();}
 function renderSelection(){
  const p=state?.projects.find(p=>p.project_id===project);if(!p){project=null;$('overview').hidden=false;$('project-detail').hidden=true;return;}
@@ -56,7 +71,7 @@ function renderWork(){
  if(!state||!project)return;
  const signature=JSON.stringify([project,$('channel').value,state.snapshot,state.sessions,state.calls.map(c=>[c.event_id,c.status])]);
  if(signature===workSignature){renderTimeline();return;}workSignature=signature;
- $('snapshot-note').textContent=state.snapshot.connected?`앱 목록 스냅샷 · ${when(state.snapshot.observed_at)} 확인 · ${state.snapshot.fresh?'120초 유효 범위':'기한 만료: 현재 상태 확인 불가'} · 역할 미지정 · 새 앱 상태는 Codex에서 스냅샷을 다시 조회해야 합니다.`:'앱 채팅 상태 수집 미연결 · 도구 호출은 아래에서 별도 표시';
+ $('snapshot-note').textContent=state.snapshot.connected?`앱 목록 스냅샷 · ${when(state.snapshot.observed_at)} 확인 · ${state.snapshot.fresh?(state.snapshot.ttl_seconds||120)+'초 유효 범위':'기한 만료: 현재 상태 확인 불가'} · 역할 미지정 · ${state.snapshot.collection_mode==='app-heartbeat'?'앱 자동화가 5분마다 다시 조회합니다.':'새 앱 상태는 Codex에서 스냅샷을 다시 조회해야 합니다.'}`:'앱 채팅 상태 수집 미연결 · 도구 호출은 아래에서 별도 표시';
  const sessions=state.sessions.filter(s=>s.project_id===project);$('sessions').replaceChildren();
  if(!sessions.length)empty($('sessions'),'이 목록 범위에 확인된 채팅이 없습니다.');
  for(const s of sessions){const b=row(s.title,`${statuses[s.status]} · 역할 미지정 · ${when(s.observed_at)} 스냅샷`,()=>evidence('앱이 보고한 채팅 상태',s));b.prepend(badge(s.status));$('sessions').append(b);}
@@ -114,12 +129,12 @@ async function poll(){if(polling)return;polling=true;try{
  state=await api('/api/workspace');const update=buffer.ingest(state.activity);
  $('connection').textContent=`서버 연결 정상 · MCP 프로세스 ${state.activity.producers.length}개 (에이전트 수 아님)`;
  const last=state.activity.events.filter(e=>e.channel==='mcp').map(e=>e.at).sort().pop();
- $('data-times').textContent=`서버 수신 ${when(state.served_at)} / 앱 수동 확인 ${when(state.snapshot.observed_at)} / 최근 MCP 활동 ${when(last)}`;
+ $('data-times').textContent=`서버 수신 ${when(state.served_at)} / 앱 도구 확인 ${when(state.snapshot.observed_at)} / 최근 MCP 활동 ${when(last)}`;
  $('scope').textContent=state.scope;
  $('collection-status').replaceChildren(...(state.collection||[]).map(c=>make('p',`${c.name}: ${c.mode} · ${c.reason}`)));
  if(update.reset){queue.clear();selectedEvent=null;detailVersion=null;}
  queue.add(update.fresh.filter(e=>!project||e.project_id===project));if(!effect)drain();
- renderProjects();renderSelection();save();
+ renderProjects();renderAppSync();renderSelection();save();
  }catch(e){$('connection').textContent='데이터 연결 실패 · 현재 상태 확인 불가 · 이전 기록만 표시';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
  finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
 $('back').addEventListener('click',()=>{project=null;renderSelection();$('project-query').focus();save();});$('refresh').addEventListener('click',()=>{fileVersion=null;detailVersion=null;poll();});$('project-query').addEventListener('input',()=>{if(state)renderProjects();});

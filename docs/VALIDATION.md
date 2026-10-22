@@ -1,5 +1,21 @@
 # Export validation
 
+## Supported app metadata follow-up, 2026-10-23
+
+The intake and workspace passed **70 tests with no skips**, including metadata
+discarding, response scope, actual-agent identity boundaries, observer effects,
+out-of-order and repeated polls, expiry and unrelated-file/symlink refusal.
+These are synthetic regression tests, distinct from app execution evidence.
+
+Two actual supported app-tool observations supplied 60 chats and the current
+chat's one explicit root agent. An actual chat changed from idle to active
+between observations. After intake, the already-open in-app dashboard displayed
+that difference without a page reload. This establishes real metadata intake
+and automatic display refresh. It does not establish an exact transition time,
+an actual agent status transition, or a scheduled heartbeat execution. The
+heartbeat was registered; its first actual scheduled run must be checked
+separately. Existing project sources/rules and global settings were preserved.
+
 ## Workspace follow-up, 2026-10-23
 
 The current workspace extension passed **64 tests with no skips**. The same

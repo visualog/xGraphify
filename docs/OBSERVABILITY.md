@@ -5,9 +5,9 @@
 | 항목 | 출처·수집 | 갱신 | 실제 범위 | 부족한 부분 |
 |---|---|---|---|---|
 | 프로젝트 | 기존 input/projects.json | HTTP 읽기 | enabled 등록 프로젝트 | 앱 전체 폴더 자동 등록 아님 |
-| 채팅/세션 | 지원되는 Codex list_threads의 최소 메타데이터 스냅샷 | 작업자가 지원 도구로 재조회 후 로컬 import, 시각/TTL 표시 | 조회된 페이지와 pinned 목록 | Python 서버가 이 도구를 상시 호출하는 지원 경로 미연결 |
+| 채팅/세션 | 지원되는 Codex list_threads의 최소 메타데이터 | 선택적 앱 heartbeat 5분 / 명시적 조회, 시각/TTL 표시 | pinned + 최근 최대 50개 | 전체 채팅 보장 없음; Python HTTP 서버가 직접 앱 도구를 호출하지 않음 |
 | 작업 | MCP call_id 시작/완료, 별도 채팅 상태 | MCP 자동 계측 / 앱 스냅샷 | 도구 호출과 채팅 세션 각각 | 채팅을 하나의 task/turn/agent로 세지 않음 |
-| 실제 에이전트 | 명시적인 agent_id가 있는 관찰만 | 연결된 출처가 제공할 때 | 현재 앱 목록 도구에는 없음 | 미연결; MCP PID를 에이전트로 세지 않음 |
+| 실제 에이전트 | collaboration.list_agents의 명시적 이름·상태 | 같은 heartbeat / 명시적 조회 | 현재 채팅 트리만 | 다른 채팅·역할·turn 미연결; 자체 수집기 실행은 사용자 작업으로 세지 않음 |
 | 역할 | 명시적 역할 + 출처만 | 동일 | 현재 실제 출처 없음 | 역할 미지정 |
 | 실행/대기/완료/오류 | 앱이 보고한 상태 / MCP 시작·완료 | 스냅샷 TTL / 1.5초 polling | MCP 실행은 해당 호출만, 앱 active는 앱 보고 | 만료/연결 끊김은 확인 불가; idle을 완료로 바꾸지 않음 |
 | 열어 본 파일 | open_source의 SHA·줄 영수증 | 자동 | 허용 문서만 | 에디터에서 연 모든 파일 아님 |
@@ -62,3 +62,11 @@ UI는 새 이벤트 전체를 bounded 타임라인에 반영하고 짧은 강조
 | observation_level / evidence_pointer | discovery/read-integrity/actor-attestation/failed/metadata-only 구분, 해당 event_id 참조 |
 
 본문·요약·전체 도구 출력·환경 변수는 저장하지 않는다. 최대 500개를 유지하고 동일 ID의 충돌은 거부한다. replay는 fixture-not-live, 수동 전달은 manual-unverified, 미래 supported-app-event는 adapter-unconnected이다. 이 모듈의 합성 단위 검사는 실제 앱 전송이나 실제 역할 관찰의 증거가 아니다.
+## Supported polling follow-up
+
+An optional thread heartbeat can now refresh the supported app-tool metadata
+snapshot every five minutes. See [APP_SYNC.md](APP_SYNC.md) for its privacy,
+observer-effect and coverage boundaries. This extends the earlier explicit
+snapshot route; it does not attach to Desktop's private stdio channel or provide
+whole-app turn/agent event coverage. Earlier explicit-snapshot validation is
+bound to its original manual-snapshot revision.

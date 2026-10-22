@@ -20,7 +20,9 @@ _cache_lock = threading.Lock()
 STAGES = {'search': '자료 검색', 'source': '원문 확인', 'record': '학습 후보 기록',
           'canonical': '학습 조건·SHA 확인', 'reuse': '학습 재사용 확인'}
 STATUSES = {'active': 'running', 'running': 'running', 'idle': 'idle',
+            'notLoaded': 'not_loaded', 'not_loaded': 'not_loaded',
             'waitingForInput': 'waiting', 'waiting_for_input': 'waiting',
+            'waiting': 'waiting', 'shutdown': 'stopped', 'stopped': 'stopped',
             'completed': 'completed', 'error': 'error', 'blocked': 'blocked'}
 
 
@@ -79,10 +81,19 @@ def read_snapshot(path, projects):
         return {'sessions': [], 'connected': False, 'fresh': False, 'observed_at': None,
                 'scope': 'Codex 채팅 상태 스냅샷 미연결'}
     raw = json.loads(activity.regular(path))
-    snapshot = normalize_snapshot(raw, projects)
-    fresh = age(snapshot['observed_at']) <= SNAPSHOT_TTL
-    for row in snapshot['sessions']:
-        row['status'] = row['reported_status'] if fresh else 'unknown'
+    if raw.get('source') == 'codex-app-tools-poll':
+        import sync_app_metadata
+        # Re-validate the persisted allowlisted shape without extending its age.
+        incoming = {**raw, 'sessions': [{**r, 'status': r.get('reported_status')} for r in raw.get('sessions', [])],
+                    'agents_source': 'collaboration-list_agents' if raw.get('agents_source_connected') else None,
+                    'agents': [{'agent_name': r.get('agent_id'), 'agent_status': r.get('reported_status')} for r in raw.get('agents', [])]}
+        snapshot = sync_app_metadata.normalize(incoming, projects)
+        snapshot['changes'] = raw.get('changes', [])[-500:]
+    else:
+        snapshot = normalize_snapshot(raw, projects)
+    fresh = age(snapshot['observed_at']) <= snapshot['ttl_seconds']
+    for row in snapshot['sessions'] + snapshot.get('agents', []):
+        row['status'] = row['reported_status'] if fresh and not row.get('collector_self_observation') else 'unknown'
         row['fresh'] = fresh
         row['observed_at'] = snapshot['observed_at']
     return {**snapshot, 'connected': True, 'fresh': fresh}
@@ -130,6 +141,8 @@ def projection(root, snapshot_path=None):
                     'scope': '스냅샷 무결성/형식 오류 · 현재 상태 확인 불가'}
     calls = fold_calls(current['events'], current['producers'])
     sessions = snapshot['sessions']
+    agents = snapshot.get('agents', [])
+    automatic = snapshot.get('collection_mode') == 'app-heartbeat'
     nodes = graph['nodes']
     # Native graph document nodes include sections/concepts. Count source identities.
     documents = backend.sources(root).get('documents', [])
@@ -152,7 +165,8 @@ def projection(root, snapshot_path=None):
                     'expired' if not snapshot['fresh'] else 'partial-status' if not counts_known else 'observed-subset')
         status = ('unknown' if not snapshot['fresh'] else 'running' if running else 'waiting' if waiting else
                   'blocked' if any(s['status'] in {'error', 'blocked'} for s in own) else
-                  'idle' if own and all(s['status'] == 'idle' for s in own) else 'unknown')
+                  'not_loaded' if own and all(s['status'] == 'not_loaded' for s in own) else
+                  'idle' if own and all(s['status'] in {'idle', 'not_loaded', 'completed', 'stopped'} for s in own) else 'unknown')
         rows.append({'project_id': pid, 'label': p['label'], 'status': status,
                      'running_sessions': running if counts_known else None,
                      'waiting_sessions': waiting if counts_known else None,
@@ -166,17 +180,17 @@ def projection(root, snapshot_path=None):
                      'document_nodes': sum(n.get('kind') == 'document' and n.get('project_id') == pid for n in nodes),
                      'lessons': len({n['lesson_id'] for n in nodes if n.get('kind') == 'lesson' and n.get('lesson_id') and pid in n.get('source_projects', [])})})
     return {'schema_version': 1, 'served_at': stamp(), 'projects': rows, 'sessions': sessions,
-            'calls': calls, 'agents': [], 'agent_source_connected': False,
-            'external_source_connected': False, 'snapshot': {k:v for k,v in snapshot.items() if k != 'sessions'},
+            'calls': calls, 'agents': agents, 'agent_source_connected': snapshot.get('agents_source_connected', False),
+            'external_source_connected': False, 'snapshot': {k:v for k,v in snapshot.items() if k not in {'sessions', 'agents'}},
             'observations': list(receiver.rows.values()),
             'activity': current, 'knowledge_counts': {'documents': sum(p['documents'] for p in rows),
                 'definition': 'enabled project + unique source-registry relative_path; graph sections and lessons excluded'},
             'collection': [
                 {'name': 'Graphify 도구 활동', 'mode': '자동', 'connected': bool(current['producers']), 'reason': '검색·원문·학습 5단계만 계측; MCP 연결은 채팅 상태와 별개'},
-                {'name': '앱 채팅 상태', 'mode': '수동 스냅샷', 'connected': snapshot['connected'], 'reason': '조회 목록 일부 · 120초 유효 · 서버 새로 읽기는 앱 재조회가 아님'},
-                {'name': '작업 turn·실제 에이전트·역할', 'mode': '미연결', 'connected': False, 'reason': '명시적 실행 ID/역할을 제공하는 지속 수집 경로 없음'},
+                {'name': '앱 채팅 상태', 'mode': '5분 주기 앱 도구 조회' if automatic else '수동 스냅샷', 'connected': snapshot['connected'] and snapshot['fresh'], 'reason': '고정 채팅 + 최근 최대 50개 · 전체 채팅 보장 없음 · 서버 새로 읽기는 앱 재조회가 아님'},
+                {'name': '실제 에이전트', 'mode': '현재 채팅 트리 조회' if snapshot.get('agents_source_connected') else '미연결', 'connected': snapshot.get('agents_source_connected', False) and snapshot['fresh'], 'reason': 'list_agents의 명시적 ID·상태만 표시 · 다른 채팅의 에이전트·역할·turn은 미연결'},
                 {'name': '일반 코딩·테스트·외부 자료', 'mode': '미연결', 'connected': False, 'reason': 'Graphify MCP 밖의 도구 행동은 관찰하지 않음'}],
-            'scope': 'Graphify 활동 자동 수신 · 앱 상태는 수동 스냅샷(120초) · 미수집/만료는 0건이 아님'}
+            'scope': ('Graphify 활동 자동 수신 · 앱 도구 5분 주기 조회 · 고정 + 최근 최대 50개 채팅 · 에이전트는 현재 채팅 트리만 · 전체 앱 미보장' if automatic else f"Graphify 활동 자동 수신 · 앱 명시적 조회({snapshot.get('ttl_seconds', 120)}초 유효) · 미수집/만료는 0건이 아님")}
 
 
 def project_detail(root, project_id):

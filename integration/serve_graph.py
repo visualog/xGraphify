@@ -122,7 +122,7 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, default=8768)
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--source-root', type=Path, help='Readonly live graph/journal root; --root is the separate HTML cache')
-    parser.add_argument('--app-snapshot', type=Path, help='Explicit supported-tool metadata snapshot; never a live app collector')
+    parser.add_argument('--app-snapshot', type=Path, help='Dedicated supported-tool metadata snapshot; collection is external to HTTP')
     args = parser.parse_args()
     ROOT = args.root.resolve()
     APP_SNAPSHOT = args.app_snapshot
