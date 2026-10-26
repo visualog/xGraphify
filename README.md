@@ -11,6 +11,9 @@ Optional local activity visualization: [tool receipts, explicit reuse and Deskto
 선택해 채팅 상태 스냅샷과 실제 도구 호출, 파일·원문·학습·연결 이유를
 확인합니다. [상황판 이용법과 수집 범위](docs/WORKSPACE.md)를 먼저 확인하세요.
 
+현재 xGraphify 개발 버전은 **`0.1.0-dev`**입니다. 버전별 변경 내용,
+테스트 의존 조건과 확인 범위는 [개발 버전 기록](docs/RELEASES.md)에 남깁니다.
+
 기반 버전은 `graphifyy 0.9.92`, 로컬 보안 수정 버전은
 `0.9.92+local.security1`입니다. 공식 새 릴리스라는 뜻은 아닙니다.
 실제 프로젝트 문서·학습·대화·설정·개인 경로는 이 저장소에 포함하지 않습니다.
