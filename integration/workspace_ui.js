@@ -2,7 +2,8 @@
 (function(){'use strict';
 const $=id=>document.getElementById(id), make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const {EventBuffer,EffectQueue}=GraphifyWorkspace,buffer=new EventBuffer(500),queue=new EffectQueue(20);
-const statuses={running:'작업 중 · 앱/도구 보고',waiting:'사용자 입력 대기',blocked:'차단됨',error:'오류',idle:'유휴',completed:'완료 보고',not_loaded:'로드되지 않음',stopped:'종료 보고',unknown:'확인 불가'};
+const PA=GraphifyProjectActivity,activityCards=new Map(),activityPrior=new Map();
+const statuses={running:'작업 중',waiting:'답변 필요',blocked:'차단됨',error:'오류',idle:'유휴',completed:'완료 보고',not_loaded:'앱에서 열리지 않음',stopped:'종료 보고',unknown:'상태 미확인'};
 const stages={search:'자료 검색',source:'원문 SHA·줄 확인',record:'학습 후보 기록',canonical:'학습 조건·SHA 확인',reuse:'재사용 명시 확인'};
 const channels={mcp:'자동 MCP 계측','observed-app':'작업자 관찰 전달',replay:'합성/재생 입력'};
 const resultText={running:'실행 시작',success:'성공',empty:'결과 없음',rejected:'거부/오류',attested:'작업자 명시 확인','pending-index':'저장됨 · 색인 대기'};
@@ -31,15 +32,32 @@ function save(){try{sessionStorage.setItem('xgraphify-workspace',JSON.stringify(
 function renderProjects(){
  const query=$('project-query').value.toLocaleLowerCase();
  for(const p of state.projects){
+  const a=PA.view(p);
   let b=cards.get(p.project_id);if(!b){b=make('button');b.type='button';b.className='project-row';for(let i=0;i<4;i++)b.append(make('span'));b.addEventListener('click',()=>selectProject(p.project_id));cards.set(p.project_id,b);$('projects').append(b);}
-  b.hidden=!p.label.toLocaleLowerCase().includes(query);const cells=b.children;
+  b.hidden=!p.label.toLocaleLowerCase().includes(query)||($('active-only').checked&&!['running','waiting'].includes(a.status))||($('reply-only').checked&&!a.waiting_chats);b.dataset.projectId=p.project_id;b.dataset.status=a.status;const cells=b.children;
   cells[0].className='project-name';cells[0].textContent=p.label;
-  cells[1].replaceChildren(badge(p.status),make('small',coverage(p)),make('small',p.last_status_check?'앱 확인 '+when(p.last_status_check):'앱 확인 시각 없음'));
-  cells[2].textContent=sessionCount(p);
-  cells[2].append(make('small',`계측 도구 ${p.running_mcp_calls} 실행 · MCP 연결 ${p.mcp_processes} · 에이전트 수 확인 불가`));
-  cells[3].textContent=`원본 문서 ${p.documents} · 학습 ${p.lessons}`;cells[3].append(make('small',`그래프 문서·구간 노드 ${p.document_nodes??'확인 불가'}개`),make('small','최근 MCP 활동 '+when(p.last_activity)));
+  cells[1].className='current-task';cells[1].textContent=PA.current(a);cells[1].title=PA.current(a);
+  cells[2].replaceChildren(badge(a.status));
+  if(a.scoped_issues)cells[2].append(make('small','개별 작업 확인 필요'));
+  cells[3].className='recent';cells[3].textContent=PA.relative(p.last_activity);cells[3].title=p.last_activity?when(p.last_activity):'도구 활동 기록 없음';
  }
- $('overview-note').textContent=`등록 ${state.projects.length}개 프로젝트 · 원본 문서 ${state.knowledge_counts?.documents??'확인 불가'}개(고유 허용 경로) · 채팅 수는 조회된 일부 범위이며 미수집은 0건이 아닙니다.`;
+ renderActive();
+ $('overview-note').textContent=`${state.projects.length}개 프로젝트`;
+}
+function renderActive(){
+ let count=0;
+ for(const p of state.projects){const a=PA.view(p),active=['running','waiting'].includes(a.status),signature=JSON.stringify([a.status,a.tasks,a.actions,a.scoped_issues]);
+  let b=activityCards.get(p.project_id);if(!b){b=make('button');b.type='button';b.className='activity-project';b.dataset.projectId=p.project_id;b.addEventListener('click',()=>selectProject(p.project_id));activityCards.set(p.project_id,b);$('active-projects').append(b);}
+  b.hidden=!active||($('reply-only').checked&&!a.waiting_chats);b.dataset.status=a.status;
+  const text=[p.label,PA.status(a),PA.current(a)];
+  if(b.dataset.content!==JSON.stringify(text)){b.dataset.content=JSON.stringify(text);const task=make('span',text[2]);task.className='task';b.replaceChildren(make('strong',text[0]),badge(a.status),task);}
+  if(activityPrior.has(p.project_id)&&activityPrior.get(p.project_id)!==signature){b.dataset.new='true';setTimeout(()=>{b.dataset.new='false';},5000);}activityPrior.set(p.project_id,signature);
+  if(!b.hidden)count++;
+ }
+ $('active-count').textContent=count+'개';
+ $('active-title').hidden=count===0;
+ $('active-empty').hidden=count>0;
+ $('active-empty').textContent=!state.snapshot?.connected?'앱 상태 미연결 · 현재 작업 미확인':!state.snapshot.fresh?'앱 확인이 만료되었습니다 · 현재 작업 미확인':$('reply-only').checked?'확인된 답변 필요 작업이 없습니다.':'조회된 채팅에서 진행 중인 작업이 없습니다.';
 }
 function renderAppSync(){
  const signature=JSON.stringify([state.snapshot,state.sessions,state.agents]);if(signature===appSignature)return;appSignature=signature;
@@ -60,32 +78,38 @@ function selectProject(id){project=id;$('search-results').replaceChildren();fold
 function renderSelection(){
  const p=state?.projects.find(p=>p.project_id===project);if(!p){project=null;$('overview').hidden=false;$('project-detail').hidden=true;return;}
  $('overview').hidden=true;$('project-detail').hidden=false;$('detail-title').textContent=p.label;
- $('project-status').textContent=`${statuses[p.status]} · ${coverage(p)} · ${sessionCount(p)} · 실제 에이전트 미연결`;
- $('search-scope').textContent=p.label+' 내부의 허용 문서·학습만 검색합니다. 원본 문서 '+p.documents+'개, 그래프 구간 노드와 구분합니다.';
+ const a=PA.view(p);$('project-status').textContent=`${PA.status(a)} · 앱 확인 ${PA.relative(a.app_observed_at||a.observed_at)}${a.counts_exact?'':' · 일부 상태 미확인'}`;
+ $('project-status').title=PA.time(a)+' · '+PA.counts(a);
+ $('search-scope').textContent=`${p.label} · 문서 ${p.documents}개 · 학습 ${p.lessons}개`;
  $('native-graph').href='/graph.html?project='+encodeURIComponent(project);
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
  for(const name of ['work','files','knowledge','relations'])$(name+'-view').hidden=name!==tab;
- renderWork();if(tab==='files'&&fileVersion!==project+folder)loadFiles();if(tab==='relations')loadRelations();
+ renderWork();renderRecentLessons();if(tab==='files'&&fileVersion!==project+folder)loadFiles();if(tab==='relations')loadRelations();
 }
 function renderWork(){
  if(!state||!project)return;
  const signature=JSON.stringify([project,$('channel').value,state.snapshot,state.sessions,state.calls.map(c=>[c.event_id,c.status])]);
  if(signature===workSignature){renderTimeline();return;}workSignature=signature;
- $('snapshot-note').textContent=state.snapshot.connected?`앱 목록 스냅샷 · ${when(state.snapshot.observed_at)} 확인 · ${state.snapshot.fresh?(state.snapshot.ttl_seconds||120)+'초 유효 범위':'기한 만료: 현재 상태 확인 불가'} · 역할 미지정 · ${state.snapshot.collection_mode==='app-heartbeat'?'앱 자동화가 5분마다 다시 조회합니다.':'새 앱 상태는 Codex에서 스냅샷을 다시 조회해야 합니다.'}`:'앱 채팅 상태 수집 미연결 · 도구 호출은 아래에서 별도 표시';
+ const priorFocus=document.activeElement?.dataset||{},focusKey={threadId:priorFocus.threadId,callId:priorFocus.callId};
+ const a=PA.view(state.projects.find(p=>p.project_id===project));
+ $('project-agent-note').textContent=a.agent_ids.length?'참여 에이전트 · 현재 채팅 범위':'에이전트 정보 미연결';
+ $('project-agents').replaceChildren();for(const agent of (state.agents||[]).filter(x=>a.agent_ids.includes(x.agent_id))){$('project-agents').append(row(agent.agent_id,statuses[agent.status]||statuses.unknown,()=>evidence('직접 관찰한 에이전트 · 현재 채팅 트리 범위',agent)));}
+ $('snapshot-note').textContent=!state.snapshot.connected?'앱 상태 미연결':!state.snapshot.fresh?'기한 만료 · 현재 상태 미확인':'';
  const sessions=state.sessions.filter(s=>s.project_id===project);$('sessions').replaceChildren();
  if(!sessions.length)empty($('sessions'),'이 목록 범위에 확인된 채팅이 없습니다.');
- for(const s of sessions){const b=row(s.title,`${statuses[s.status]} · 역할 미지정 · ${when(s.observed_at)} 스냅샷`,()=>evidence('앱이 보고한 채팅 상태',s));b.prepend(badge(s.status));$('sessions').append(b);}
+ for(const s of sessions){const b=row(s.title,'',()=>evidence('앱이 보고한 채팅 상태',s));b.dataset.threadId=s.thread_id;b.prepend(badge(s.status));$('sessions').append(b);}
  const calls=state.calls.filter(c=>c.project_id===project&&(!$('channel').value||c.source_channel===$('channel').value)).slice(0,60);$('calls').replaceChildren();
  if(!calls.length)empty($('calls'),'관찰된 도구 호출이 없습니다.');
- for(const c of calls){const e=c.event;const b=row(c.title,`${c.historical?'저장 관찰/재생 · ':''}${statuses[c.status]} · 역할 미지정 · ${when(c.observed_at)}`,()=>selectEvent(e,true));b.dataset.status=c.status;b.dataset.phase=e.phase;b.prepend(badge(c.status));$('calls').append(b);}
+ for(const c of calls){const e=c.event;const b=row(c.title,`${c.historical?'재생 기록 · ':''}${PA.relative(c.observed_at)}`,()=>selectEvent(e,true));b.dataset.callId=c.call_id;b.dataset.status=c.status;b.dataset.phase=e.phase;b.prepend(badge(c.status));$('calls').append(b);}
+ for(const [key,id]of Object.entries(focusKey))if(id){const parent=key==='threadId'?$('sessions'):$('calls');for(const child of parent.children)if(child.dataset[key]===id)child.focus({preventScroll:true});}
  renderTimeline();
 }
 function renderTimeline(){
  const signature=JSON.stringify([project,$('channel').value,selectedEvent,buffer.stream,buffer.last,buffer.gaps,queue.aggregated]);if(signature===timelineSignature)return;timelineSignature=signature;
  const list=$('timeline'),scroll=list.scrollTop,focused=document.activeElement?.dataset?.eventId;list.replaceChildren();
  const events=buffer.timeline(project,$('channel').value).slice(0,120);
- if(!events.length)empty(list,'이 프로젝트의 Graphify 계측 범위에 활동이 없습니다. 일반 코딩·테스트는 수집 미연결입니다.');
- for(const e of events){const b=row(`${stages[e.stage]||e.stage} · ${resultText[e.result]||e.result}`,`${channels[e.channel]||e.channel} · ${when(e.at)}${e.duplicate?' · 기존 후보 중복 방지':''}`,()=>selectEvent(e,true));b.dataset.eventId=e.event_id;b.setAttribute('aria-pressed',String(e.event_id===selectedEvent));list.append(b);if(focused===e.event_id)b.focus({preventScroll:true});}
+ if(!events.length)empty(list,'아직 연결된 자료 활동이 없습니다.');
+ for(const e of events){const b=row(`${stages[e.stage]||e.stage} · ${resultText[e.result]||e.result}`,`${PA.relative(e.at)}${e.duplicate?' · 기존 후보':''}${e.channel==='replay'?' · 재생 기록':''}`,()=>selectEvent(e,true));b.dataset.eventId=e.event_id;b.setAttribute('aria-pressed',String(e.event_id===selectedEvent));list.append(b);if(focused===e.event_id)b.focus({preventScroll:true});}
  list.scrollTop=scroll;$('retention').textContent=`최대 500 이벤트 보관 · 현재 화면 최근 120개 · 누락/스트림 변경 ${buffer.gaps}회 · 효과 큐 집계 ${queue.aggregated}건. 기록은 남고 효과만 집계합니다.`;
 }
 function selectEvent(e,replay){
@@ -95,11 +119,18 @@ function selectEvent(e,replay){
  renderTimeline();save();
 }
 function drain(){
- if(paused)return;const e=queue.next();if(!e)return;
+ if(paused||document.hidden){queue.clear();return;}const e=queue.next();if(!e)return;
  effect=e;$('effects').textContent=`신규 관찰 · ${stages[e.stage]} · ${resultText[e.result]||e.result} · ${when(e.at)}`;
  if($('follow').checked)selectEvent(e,false);
  // No arbitrary graph edge or camera move. The timeline is the execution trace.
  setTimeout(()=>{effect=null;drain();},$('motion').checked?0:700);
+}
+function renderRecentLessons(){
+ if(tab!=='knowledge')return;const events=buffer.timeline(project,'mcp').filter(e=>e.phase!=='start'&&['record','canonical','reuse'].includes(e.stage));
+ const unique=new Map();for(const e of events)for(const r of e.refs||[])if(r.lesson_id&&!unique.has(r.lesson_id))unique.set(r.lesson_id,{e,r});
+ const list=$('recent-lessons'),sig=JSON.stringify([...unique.keys()]);if(list.dataset.signature===sig)return;list.dataset.signature=sig;list.replaceChildren();
+ if(!unique.size)empty(list,'이 수집 범위에서 학습 기록·조건 확인·명시 재사용 영수증이 없습니다.');
+ for(const {e,r}of [...unique.values()].slice(0,12))list.append(row((e.duplicate?'기존 후보 중복 방지':stages[e.stage])+' · '+r.lesson_id,`${when(e.at)} · ${r.status||'상태 미확인'} · canonical 조회는 채택 아님`,async()=>{try{evidence('학습 원문·적용/제외 조건',await api('/api/lesson?id='+encodeURIComponent(r.lesson_id)+'&sha='+encodeURIComponent(r.sha256)));}catch(error){evidence('학습 원문 확인 실패',error.message);}}));
 }
 async function loadFiles(){
  const key=project+folder;fileVersion=key;try{
@@ -111,7 +142,7 @@ async function loadFiles(){
   for(const f of data.entries)$('files').append(row((f.kind==='folder'?'▸ ':'')+f.name,f.kind==='folder'?'폴더 열기':`${f.evidence_state}${f.git_changed?' · Git 변경 근거 있음(주체 미상)':''} · ${f.bytes} bytes`,()=>{if(f.kind==='folder'){folder=f.path;fileVersion=null;loadFiles();save();}else if(f.indexed)openSource(f.path);else evidence('파일 목록 메타데이터만 확인',f);}));
  }catch(e){fileVersion=null;empty($('files'),e.message);}
 }
-async function openSource(path){try{const r=await api('/api/source?project='+encodeURIComponent(project)+'&path='+encodeURIComponent(path));evidence('원문 SHA 확인 · HTTP 읽기 (앱 도구 영수증 아님)',r);}catch(e){evidence('원문 확인 실패',e.message);}}
+async function openSource(path){try{const r=await api('/api/source?project='+encodeURIComponent(project)+'&path='+encodeURIComponent(path));evidence('원문 보기 · SHA와 줄',r);}catch(e){evidence('원문 확인 실패',e.message);}}
 async function loadRelations(){
  const revision=state.activity.graph_revision,key=project+revision;if(detailVersion===key)return;detailVersion=key;
  try{const data=await api('/api/project?project='+encodeURIComponent(project));if(project+state.activity.graph_revision!==key)return;
@@ -122,26 +153,32 @@ async function loadRelations(){
 async function search(e){e.preventDefault();const p=project,q=$('knowledge-query').value.trim();if(!q)return;
  try{const data=await api('/api/search?project='+encodeURIComponent(p)+'&q='+encodeURIComponent(q)+'&candidates='+$('candidates').checked);if(p!==project)return;
  $('search-results').replaceChildren();if(!data.results.length)empty($('search-results'),'이 색인 범위에 결과가 없습니다. 전체 파일 내용 검색이 아닙니다.');
- for(const r of data.results){const b=row(r.title,`${r.kind==='lesson'?'학습 · '+r.status:'내부 문서'} · 검색에서 발견 · 열람/재사용과 구분`,async()=>{if(r.kind==='document')openSource(r.relative_path);else try{evidence('학습 원문·적용/제외 조건 · 조회는 재사용이 아님',await api('/api/lesson?id='+encodeURIComponent(r.lesson_id)+'&sha='+encodeURIComponent(r.sha256)));}catch(e){evidence('학습 원문 확인 실패',e.message);}});$('search-results').append(b);}
+ for(const r of data.results){const b=row(r.title,`${r.kind==='lesson'?'학습 · '+r.status:'내부 문서'} · 검색에서 발견 · 열람/재사용과 구분`,async()=>{if(r.kind==='document')openSource(r.relative_path);else try{evidence('학습 보기 · 적용 조건',await api('/api/lesson?id='+encodeURIComponent(r.lesson_id)+'&sha='+encodeURIComponent(r.sha256)));}catch(e){evidence('학습 원문 확인 실패',e.message);}});$('search-results').append(b);}
  }catch(e){empty($('search-results'),e.message);}
 }
 async function poll(){if(polling)return;polling=true;try{
- state=await api('/api/workspace');const update=buffer.ingest(state.activity);
- $('connection').textContent=`서버 연결 정상 · MCP 프로세스 ${state.activity.producers.length}개 (에이전트 수 아님)`;
+ state=await api('/api/workspace');$('ui-version').textContent='화면 '+PA.VERSION+' · 서버 '+(state.ui_version||'이전 버전');
+ $('update-notice').hidden=!state.ui_version||state.ui_version===PA.VERSION;
+ if(!$('update-notice').hidden){$('update-notice').replaceChildren(make('span','새 화면을 사용할 수 있습니다.'));const link=make('a','업데이트 열기');link.href=location.pathname+location.search;link.target='_blank';link.rel='noopener';$('update-notice').append(link);}
+ const update=buffer.ingest(state.activity),snap=state.snapshot;
+ $('connection').textContent=!snap.connected?'앱 상태 미연결':!snap.fresh?'앱 확인 만료 · 상태 미확인':'연결됨 · 앱 확인 '+PA.relative(snap.observed_at);
  const last=state.activity.events.filter(e=>e.channel==='mcp').map(e=>e.at).sort().pop();
- $('data-times').textContent=`서버 수신 ${when(state.served_at)} / 앱 도구 확인 ${when(state.snapshot.observed_at)} / 최근 MCP 활동 ${when(last)}`;
+ $('data-times').textContent=`서버 수신 ${when(state.served_at)} / 앱 확인 ${when(snap.observed_at)} / 최근 도구 활동 ${when(last)} / MCP 연결 ${state.activity.producers.length}개 · 에이전트 인원 아님`;
  $('scope').textContent=state.scope;
  $('collection-status').replaceChildren(...(state.collection||[]).map(c=>make('p',`${c.name}: ${c.mode} · ${c.reason}`)));
  if(update.reset){queue.clear();selectedEvent=null;detailVersion=null;}
- queue.add(update.fresh.filter(e=>!project||e.project_id===project));if(!effect)drain();
+ queue.add((document.hidden?[]:update.fresh).filter(e=>!project||e.project_id===project));if(!effect)drain();
  renderProjects();renderAppSync();renderSelection();save();
- }catch(e){$('connection').textContent='데이터 연결 실패 · 현재 상태 확인 불가 · 이전 기록만 표시';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
+ }catch(e){if(state){state={...state,snapshot:{...state.snapshot,fresh:false,fetch_error:true},projects:state.projects.map(p=>({...p,status:'unknown',activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가 · 서버 연결 실패',running_chats:null,waiting_chats:null,running_calls:0,tasks:[],actions:[]}})),calls:state.calls.map(c=>({...c,status:c.status==='running'?'unknown':c.status}))};renderProjects();renderSelection();renderAppSync();}$('connection').textContent='연결 끊김 · 현재 상태 확인 불가';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
  finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
-$('back').addEventListener('click',()=>{project=null;renderSelection();$('project-query').focus();save();});$('refresh').addEventListener('click',()=>{fileVersion=null;detailVersion=null;poll();});$('project-query').addEventListener('input',()=>{if(state)renderProjects();});
+$('back').addEventListener('click',()=>{project=null;renderSelection();$('project-query').focus();save();});$('refresh').addEventListener('click',()=>{fileVersion=null;detailVersion=null;poll();});$('project-query').addEventListener('input',()=>{if(state)renderProjects();});['active-only','reply-only'].forEach(id=>$(id).addEventListener('change',()=>renderProjects()));
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.tab;renderSelection();save();}));
 $('channel').addEventListener('change',()=>{queue.clear();renderWork();save();});$('follow').addEventListener('change',save);$('search-form').addEventListener('submit',search);
 $('close-evidence').addEventListener('click',closeEvidence);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('evidence').hidden){e.preventDefault();closeEvidence();}});
-$('pause').addEventListener('click',()=>{paused=!paused;document.body.classList.toggle('motion-paused',paused);$('pause').setAttribute('aria-pressed',String(paused));$('pause').textContent=paused?'효과 재개':'효과 정지';if(!paused)drain();});
+function togglePause(){paused=!paused;document.body.classList.toggle('motion-paused',paused);$('pause').setAttribute('aria-pressed',String(paused));$('pause').textContent=paused?'효과 재개':'효과 정지';$('overview-pause').setAttribute('aria-pressed',String(paused));$('overview-pause').textContent=paused?'효과 재개':'효과 정지';if(paused)queue.clear();if(!paused)drain();}
+$('pause').addEventListener('click',togglePause);$('overview-pause').addEventListener('click',togglePause);
+document.addEventListener('visibilitychange',()=>{queue.clear();});
 try{const old=JSON.parse(sessionStorage.getItem('xgraphify-workspace')||'null');if(old){project=old.project;tab=['work','files','knowledge','relations'].includes(old.tab)?old.tab:'work';folder=old.folder||'';selectedEvent=old.selectedEvent;$('channel').value=old.channel||'';$('follow').checked=Boolean(old.follow);$('motion').checked=old.motion??media.matches;motion();}}catch{}
+try{const requested=new URLSearchParams(location.search).get('project');if(requested)project=requested;}catch{}
 poll();})();

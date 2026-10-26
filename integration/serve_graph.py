@@ -36,7 +36,8 @@ class Handler(BaseHTTPRequestHandler):
         static = {'/': ('workspace.html', 'text/html; charset=utf-8'),
                   '/workspace.css': ('workspace.css', 'text/css; charset=utf-8'),
                   '/workspace_ui.js': ('workspace_ui.js', 'application/javascript'),
-                  '/workspace_state.js': ('workspace_state.js', 'application/javascript')}
+                  '/workspace_state.js': ('workspace_state.js', 'application/javascript'),
+                  '/project_activity.js': ('project_activity.js', 'application/javascript')}
         if route in static:
             path, kind = static[route]
             self.respond((ASSETS / path).read_bytes(), kind)
@@ -46,7 +47,10 @@ class Handler(BaseHTTPRequestHandler):
                 root = SOURCE_ROOT or ROOT
                 pid = query.get('project', [''])[0]
                 if route == '/api/workspace':
+                    if MIRROR:
+                        MIRROR.refresh()
                     payload = workspace.projection(root, APP_SNAPSHOT)
+                    payload['scope'] += ' · 화면 버전 ' + workspace.project_activity.UI_VERSION + ' (활동 영역이 없으면 최신 화면을 새로 여세요)'
                 elif route == '/api/project':
                     payload = workspace.project_detail(root, pid)
                 elif route == '/api/files':
@@ -81,7 +85,7 @@ class Handler(BaseHTTPRequestHandler):
                     MIRROR.refresh()
                 payload = activity.view(SOURCE_ROOT or ROOT, after)
                 if MIRROR:
-                    payload['config'] = {'dataset':'codex-desktop-live', 'notice':'MCP 호출 자동 계측 · 운영 그래프 변경 자동 반영 · 원문/규칙/전역 설정 보존'}
+                    payload['config'] = {'dataset':'codex-desktop-live', 'notice':'새 프런트 clarity-20261023-v3 사용 가능 · 상단 활동 영역이 없으면 xGraphify를 새로 여세요 · 앱 상태 수신과 화면 버전은 별개 · 원문/규칙/전역 설정 보존'}
                 raw = json.dumps(payload, ensure_ascii=True).encode()
             except Exception:
                 self.send_error(503, 'Local activity unavailable')

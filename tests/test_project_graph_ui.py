@@ -63,7 +63,7 @@ class ProjectEvidenceUI(unittest.TestCase):
         self.assertEqual(data["projects"]["p1"], attack)
         self.assertEqual(data["edges"][0]["evidence"][0]["excerpt"], attack)
         self.assertNotIn(b"<img", output)
-        self.assertEqual(output.count(b"</script>"), 1)
+        self.assertEqual(output.count(b"</script>"), 2)
 
     def test_different_graph_or_missing_native_contract_is_rejected(self):
         self.graph["links"][0]["target"] = "missing"
@@ -110,19 +110,20 @@ class ProjectEvidenceUI(unittest.TestCase):
         if not node:
             self.skipTest("Node behavior runner unavailable")
         self.graph["nodes"][1]["kind"] = "document"
+        self.graph["nodes"][0]["kind"] = "project"
         data, _ = payload(ui.enhance_html(native_fixture(), self.graph, {"p1": "One", "p2": "Two"}))
         setup = r'''
 const assert=require('node:assert/strict');
 const elements=new Map();
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.style={};this.listeners={};this.value='';this.checked=false;this._text='';}
+  constructor(tag){this.tag=tag;this.children=[];this.style={};this.dataset={};this.listeners={};this.value='';this.checked=false;this._text='';}
   set id(v){this._id=v;elements.set(v,this);} get id(){return this._id;}
   set textContent(v){this._text=String(v);this.children=[];} get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
   append(...nodes){this.children.push(...nodes);} replaceChildren(...nodes){this.children=[];this._text='';this.append(...nodes);}
   insertBefore(n){this.children.push(n);} setAttribute(){} addEventListener(type,fn){(this.listeners[type] ||= []).push(fn);}
   get firstElementChild(){return this.children[0];}
 }
-const document={createElement:t=>new Element(t),getElementById:id=>elements.get(id),querySelector:()=>header,addEventListener:()=>{}};
+const window={};const document={createElement:t=>new Element(t),getElementById:id=>elements.get(id),querySelector:()=>header,addEventListener:()=>{}};
 for(const id of ['sidebar','search-wrap','legend-wrap','info-content','search','search-results']){const e=new Element('div');e.id=id;}
 const header=new Element('h3');
 const RAW_NODES=[{id:'a',label:'A',color:{background:'#123'},font:{}},{id:'b',label:'B',color:{background:'#456'},font:{}}];
@@ -134,6 +135,7 @@ const searchInput=elements.get('search'),searchResults=elements.get('search-resu
 function showInfo(){} function focusNode(){}
 '''
         verify = r'''
+assert.equal(nodesDS.get('a').font.color,'#182b28');assert.equal(nodesDS.get('a').chosen,false);assert.equal(nodesDS.get('a').color.hover.background,'#fcf8ed');assert.equal(nodesDS.get('a').color.highlight.background,'#e1eee8');
 const picker=elements.get('relation-picker'); picker.value='0';picker.listeners.change[0]();
 assert.match(elements.get('info-content').textContent,/Both sources/);
 assert.deepEqual(network.selectedEdges,[0]);

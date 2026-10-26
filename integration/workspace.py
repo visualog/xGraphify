@@ -12,6 +12,7 @@ import threading
 import activity
 import backend
 import observations
+import project_activity
 
 SNAPSHOT_TTL = 120
 MAX_EVENTS = 500
@@ -117,6 +118,8 @@ def fold_calls(events, producers, now=None):
         if event.get('phase') == 'start':
             producer = live.get(event.get('instance_id'))
             active = producer and producer.get('state') == 'running' and producer.get('tool') == event.get('tool')
+            newer = any(x.get('instance_id') == event.get('instance_id') and x.get('call_id') != cid and x.get('seq', 0) > event['seq'] for x in calls.values())
+            active = active and not newer
             status = 'running' if active and not stored and age(event['at'], now) <= 180 else 'unknown'
         else:
             status = 'error' if event['result'] == 'rejected' else 'completed'
@@ -158,16 +161,11 @@ def projection(root, snapshot_path=None):
         pid = p['project_id']
         own = [s for s in sessions if s['project_id'] == pid]
         own_calls = [c for c in calls if c['project_id'] == pid]
-        running = sum(s['status'] == 'running' for s in own)
-        waiting = sum(s['status'] == 'waiting' for s in own)
-        counts_known = bool(own) and snapshot['fresh'] and all(s['status'] != 'unknown' for s in own)
-        coverage = ('missing' if not snapshot['connected'] else 'not-in-page' if not own else
-                    'expired' if not snapshot['fresh'] else 'partial-status' if not counts_known else 'observed-subset')
-        status = ('unknown' if not snapshot['fresh'] else 'running' if running else 'waiting' if waiting else
-                  'blocked' if any(s['status'] in {'error', 'blocked'} for s in own) else
-                  'not_loaded' if own and all(s['status'] == 'not_loaded' for s in own) else
-                  'idle' if own and all(s['status'] in {'idle', 'not_loaded', 'completed', 'stopped'} for s in own) else 'unknown')
+        observed = project_activity.summarize(pid, snapshot, own_calls)
+        running, waiting = observed['running_chats'], observed['waiting_chats']
+        counts_known, coverage, status = observed['counts_exact'], observed['coverage'], observed['status']
         rows.append({'project_id': pid, 'label': p['label'], 'status': status,
+                     'activity': observed,
                      'running_sessions': running if counts_known else None,
                      'waiting_sessions': waiting if counts_known else None,
                      'session_coverage': coverage, 'session_counts_exact_within_observed_subset': counts_known,
@@ -179,7 +177,7 @@ def projection(root, snapshot_path=None):
                      'documents': len({d['relative_path'] for d in documents if d['project_id'] == pid}),
                      'document_nodes': sum(n.get('kind') == 'document' and n.get('project_id') == pid for n in nodes),
                      'lessons': len({n['lesson_id'] for n in nodes if n.get('kind') == 'lesson' and n.get('lesson_id') and pid in n.get('source_projects', [])})})
-    return {'schema_version': 1, 'served_at': stamp(), 'projects': rows, 'sessions': sessions,
+    return {'schema_version': 2, 'ui_version': project_activity.UI_VERSION, 'served_at': stamp(), 'projects': rows, 'sessions': sessions,
             'calls': calls, 'agents': agents, 'agent_source_connected': snapshot.get('agents_source_connected', False),
             'external_source_connected': False, 'snapshot': {k:v for k,v in snapshot.items() if k not in {'sessions', 'agents'}},
             'observations': list(receiver.rows.values()),

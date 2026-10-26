@@ -65,10 +65,12 @@ def enhance_html(raw: bytes, graph: dict, project_labels: dict[str, str]) -> byt
                    if key in supplied_nodes[nid]} for nid in sorted(node_ids)],
         "edges": edges,
     }
+    payload['revision'] = hashlib.sha256(json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    graph_activity_js = Path(__file__).with_name('graph_activity.js').read_text()
     activity_js = Path(__file__).with_name('activity_ui.js').read_text()
     activity_payload = {'revision':hashlib.sha256(json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
-    injection = _STYLE + '\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
-        "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + '\n' + activity_js.replace('__ACTIVITY_GRAPH__', _script_json(activity_payload)) + "\n</script>\n"
+    injection = _STYLE + '\n<script src="/project_activity.js"></script>\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
+        "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + '\n' + activity_js.replace('__ACTIVITY_GRAPH__', _script_json(activity_payload)) + '\n' + graph_activity_js + '\n' + Path(__file__).with_name('graph_layout.js').read_text() + "\n</script>\n"
     return text.replace("</body>", injection + "</body>", 1).encode("utf-8")
 
 
@@ -121,7 +123,7 @@ function option(select, value, label) { const n = el('option', label); n.value =
 function labeledSelect(parent, id, label) { const row = el('div', undefined, 'cross-row'); const lab = el('label', label); lab.htmlFor = id; const select = el('select', undefined, 'cross-select'); select.id = id; select.setAttribute('aria-label', label); row.append(lab, select); parent.append(row); return select; }
 
 const controls = el('section'); controls.id = 'cross-controls'; controls.setAttribute('aria-label','프로젝트와 연결 근거');
-controls.append(el('h2','프로젝트와 공통 지식'));
+controls.append(el('h2','그래프 설정'));
 const projectFilter = labeledSelect(controls,'project-filter','프로젝트');
 option(projectFilter,'','전체 프로젝트'); projectIds.forEach(p => option(projectFilter,p,projectName(p)));
 const mode = labeledSelect(controls,'color-mode','색상 기준'); option(mode,'project','프로젝트'); option(mode,'community','커뮤니티');
@@ -132,11 +134,11 @@ reasoned.forEach(e => option(picker,String(e.native_id),`${relationName(e)} · $
 const actionRow = el('div',undefined,'cross-row'); const view = el('button','연결 근거 보기','cross-button'); view.type='button'; view.id='show-relationship';
 const fit = el('button','전체 보기','cross-button'); fit.type='button'; fit.id='fit-project-graph'; actionRow.append(view,fit); controls.append(actionRow);
 const summary = el('div',undefined,'cross-hint'); summary.id='project-view-summary'; summary.setAttribute('role','status'); controls.append(summary);
-controls.append(el('div','□ 프로젝트  ◇ 공통 주제  점선은 근거 관계 · 후보는 자동 승격하지 않음','cross-hint'));
+controls.append(el('div','사각형=프로젝트 · 다이아몬드=공통 주제 · 원형=지식. 프로젝트의 상태는 라벨에 표시합니다. 실선은 저장된 관계, 주황 점선은 연결 근거, 녹색 점선은 확인된 참고 기록입니다. 지난 기록은 선택했을 때 연결을 보여주며 현재 진행 중이라는 뜻은 아닙니다.','cross-hint'));
 const sidebar = document.getElementById('sidebar'); sidebar.insertBefore(controls,document.getElementById('search-wrap'));
 const projectLegend = el('div'); projectLegend.id='project-legend-wrap'; projectLegend.append(el('h3','프로젝트'));
 const nativeLegend = document.getElementById('legend-wrap'); sidebar.insertBefore(projectLegend,nativeLegend);
-projectIds.forEach(pid => { const count = meta.nodes.filter(n => projectsFor(n).includes(pid)).length; const row=el('button',undefined,'project-legend-item'); row.type='button'; const dot=el('span',undefined,'project-dot'); dot.style.background=colorFor(pid); row.append(dot,el('span',`${projectName(pid)} · ${count}`)); row.addEventListener('click',()=>{projectFilter.value=pid;applyView(true);}); projectLegend.append(row); });
+projectIds.forEach(pid => { const count = meta.nodes.filter(n => projectsFor(n).includes(pid)).length; const row=el('button',undefined,'project-legend-item'); row.type='button'; row.dataset.projectId=pid; const dot=el('span',undefined,'project-dot'); dot.style.background=colorFor(pid); row.append(dot,el('span',projectName(pid),'project-nav-name'),el('small','상태 미확인'));row.setAttribute('aria-pressed','false'); row.addEventListener('click',()=>{projectFilter.value=pid;applyView(true);showProject(pid);}); projectLegend.append(row); });
 
 function allowedNodes() {
   const pid=projectFilter.value; if (!pid) return new Set(RAW_NODES.map(n=>String(n.id)));
@@ -156,13 +158,15 @@ function applyView(doFit) {
   const updates=RAW_NODES.map(n=>{
     const m=nodeMeta.get(String(n.id)) || {}, pid=projectsFor(m)[0];
     const hidden=!allowed.has(String(n.id)) || (communityMode && typeof hiddenCommunities!=='undefined' && hiddenCommunities.has(n.community));
-    const update={id:n.id,hidden,color:communityMode ? nativeColors.get(String(n.id)) : {background:colorFor(pid),border:colorFor(pid),highlight:{background:'#ffffff',border:colorFor(pid)}}};
-    if(m.kind==='project') Object.assign(update,{shape:'box',size:24,font:Object.assign({},n.font,{size:14})});
-    if(m.kind==='topic') Object.assign(update,{shape:'diamond',size:22,color:{background:'#f3cf75',border:'#f6df9f',highlight:{background:'#fff4d3',border:'#e7ae42'}},font:Object.assign({},n.font,{size:13})});
+    const update={id:n.id,hidden,color:communityMode ? nativeColors.get(String(n.id)) : {background:colorFor(pid),border:colorFor(pid),highlight:{background:colorFor(pid),border:colorFor(pid)},hover:{background:colorFor(pid),border:colorFor(pid)}}};
+    const tooltip=el('div',`${m.label||n.label} · 실제 유형: ${m.kind||'미지정'} · ${m.kind==='project'?'사각형=프로젝트':m.kind==='topic'?'다이아몬드=공통 주제':'원형=그 외 지식'}`);update.title=tooltip;
+    if(m.kind==='project') Object.assign(update,{shape:'box',size:24,margin:10,borderWidth:2,borderWidthSelected:3,chosen:false,color:{background:'#f4f1e7',border:colorFor(pid),highlight:{background:'#e1eee8',border:colorFor(pid)},hover:{background:'#fcf8ed',border:colorFor(pid)}},font:Object.assign({},n.font,{size:16,color:'#182b28',strokeWidth:0})});
+    if(m.kind==='topic') Object.assign(update,{shape:'diamond',size:22,color:{background:'#f3cf75',border:'#f6df9f',highlight:{background:'#fff4d3',border:'#e7ae42'}},chosen:false,font:Object.assign({},n.font,{size:13,color:'#302714',strokeWidth:0})});
     return update;
   }); nodesDS.update(updates);
   edgesDS.update(meta.edges.map(e=>({id:e.native_id,hidden:!allowed.has(String(e.source)) || !allowed.has(String(e.target)),...(isReasoned(e)?{color:{color:'#e5a84d',highlight:'#ffe5ac',opacity:0.9},width:2.5,dashes:true}: {})})));
-  nativeLegend.style.display=communityMode?'':'none'; projectLegend.style.display=communityMode?'none':'';
+  nativeLegend.style.display=communityMode?'':'none'; projectLegend.style.display='';
+  for(const row of [...projectLegend.children].filter(row=>row.dataset.projectId))row.setAttribute('aria-pressed',String(row.dataset.projectId===projectFilter.value));
   const visible=nodesDS.get().filter(n=>!n.hidden); const visibleIds=new Set(visible.map(n=>String(n.id)));
   // Filtering must not leave details or search picks for a hidden item.
   searchResults.replaceChildren(); searchResults.style.display='none';
@@ -174,7 +178,7 @@ function applyView(doFit) {
   }
   if(selectionHidden) {
     displayedSelection=null; network.unselectAll();
-    document.querySelector('#info-panel h3').textContent='노드 정보';
+    document.querySelector('#info-panel h3').textContent='선택한 항목';
     const message=el('span','현재 필터에서 노드나 연결 근거를 선택하세요.','empty');
     document.getElementById('info-content').replaceChildren(message);
   }
@@ -214,21 +218,26 @@ function showEdge(nativeId, doFocus) {
   if(!Array.isArray(e.evidence) || !e.evidence.length) {field(panel,'추출 출처',e.source_file);field(panel,'출처 줄',e.source_location);field(panel,'출처 SHA256',e.source_sha256);}
   if(doFocus) {network.selectEdges([e.native_id]);network.fit({nodes:[e.source,e.target],animation:true});}
 }
-const nativeShowInfo=showInfo;
+
 showInfo=function(nodeId) {
-  nativeShowInfo(nodeId); const n=nodeMeta.get(String(nodeId)); if(!n) return;
+  const n=nodeMeta.get(String(nodeId)); if(!n) return;
   displayedSelection={kind:'node',id:String(nodeId)};
-  document.querySelector('#info-panel h3').textContent='노드 정보';
-  const panel=document.getElementById('info-content'), details=el('section',undefined,'cross-meta');
-  field(details,'소속 프로젝트',projectsFor(n).map(projectName));
-  field(details,'구분',({project:'프로젝트 기준 노드',topic:'공통 주제',lesson:'학습 기록',document:'문서·개념'}[n.kind] || n.kind));
-  field(details,'상태',statusName(n.status || n.review_status));
-  field(details,'원문',n.original_relative_path || n.original_source_file || n.source_file);
-  field(details,'원문 줄',n.source_location);field(details,'SHA256',n.source_sha256);
-  field(details,'학습 UUID',n.lesson_id);field(details,'설명',n.description || n.rationale);
+  document.querySelector('#info-panel h3').textContent='선택한 항목';
+  const panel=document.getElementById('info-content');panel.replaceChildren(el('h2',n.label));
+  const details=el('section',undefined,'cross-meta');
+  field(details,'프로젝트',projectsFor(n).map(projectName));
+  if(n.kind!=='project')field(details,'유형',({topic:'공통 주제',lesson:'학습',document:'지식'}[n.kind]||'지식'));
+  if(n.status && n.kind!=='project')field(details,'검토 상태',statusName(n.status || n.review_status));
+  if(n.kind!=='project')field(details,'설명',n.description || n.rationale);
+  const provenance=el('details',undefined,'source-details');provenance.append(el('summary','출처와 검증 정보'));
+  field(provenance,'원문',n.original_relative_path || n.original_source_file || n.source_file);
+  field(provenance,'원문 줄',n.source_location);field(provenance,'SHA256',n.source_sha256);field(provenance,'학습 UUID',n.lesson_id);
+  if(n.display_only)field(provenance,'구분','표시용 프로젝트 위치 · 저장된 지식 노드 아님');
+  details.append(provenance);
   const links=reasoned.filter(e=>String(e.source)===String(nodeId) || String(e.target)===String(nodeId));
-  if(links.length) {field(details,'연결 근거',`${links.length}개 · 아래 항목을 선택해 근거 확인`);links.slice(0,16).forEach(e=>{const b=el('button',`${relationName(e)} · ${nodeName(String(e.source)===String(nodeId)?e.target:e.source)}`,'cross-button cross-link-button');b.type='button';b.addEventListener('click',()=>showEdge(e.native_id,true));details.append(b);});}
+  if(links.length) {field(details,'연결 이유',`${links.length}개`);links.slice(0,16).forEach(e=>{const b=el('button',`${relationName(e)} · ${nodeName(String(e.source)===String(nodeId)?e.target:e.source)}`,'cross-button cross-link-button');b.type='button';b.addEventListener('click',()=>showEdge(e.native_id,true));details.append(b);});}
   panel.append(details);
+  if(typeof CustomEvent!=='undefined') document.dispatchEvent(new CustomEvent('graphify-node-selected',{detail:{project_id:n.kind==='project'?n.project_id:null}}));
 };
 network.on('click',p=>{if(!p.nodes.length && p.edges.length) showEdge(p.edges[0],false);else if(!p.nodes.length && !p.edges.length) displayedSelection=null;});
 view.addEventListener('click',()=>{if(picker.value!=='') showEdge(Number(picker.value),true);});
@@ -247,5 +256,8 @@ searchInput.addEventListener('input',event=>{
 },true);
 searchInput.addEventListener('keydown',event=>{if(event.key==='Enter' && searchResults.firstElementChild){event.preventDefault();searchResults.firstElementChild.click();}});
 try { const requested=new URLSearchParams(location.search).get('project'); if(projectIds.includes(requested))projectFilter.value=requested; } catch {}
+function showProject(pid){const n=[...nodeMeta.values()].find(n=>n.kind==='project'&&projectsFor(n).includes(pid));if(n){network.selectNodes([n.id]);showInfo(n.id);document.dispatchEvent(new CustomEvent('graphify-project-selected',{detail:pid}));}}
+window.GraphifyGraph={nodeMeta,edgeMeta,projectFilter,projectsFor,colorFor,applyView,showProject,revision:meta.revision};
+const canvas=document.querySelector('#graph canvas');if(canvas){canvas.setAttribute('aria-label','지식 그래프 · 키보드로 프로젝트 목록에서 선택할 수 있습니다');canvas.setAttribute('role','img');}
 applyView(false);
 })();"""

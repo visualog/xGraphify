@@ -90,7 +90,7 @@ const q=new EffectQueue(2);q.add([1,2,3,4]);assert.equal(q.next(),1);assert.equa
   html=(ROOT/'integration/workspace.html').read_text();js=(ROOT/'integration/workspace_ui.js').read_text()
   self.assertIn('lang="ko"',html);self.assertIn('id="projects"',html);self.assertIn('id="motion"',html)
   self.assertNotIn('innerHTML',js);self.assertNotIn('location.reload',js);self.assertNotIn('getApp(',js)
-  self.assertIn('역할 미지정',js);self.assertIn('에이전트 수 확인 불가',js)
+  self.assertIn('역할 미지정',js);self.assertIn('id="connection-details"',html)
  def test_dom_interaction_and_large_burst_contracts_without_claiming_rendering(self):
   done=subprocess.run(['node',str(ROOT/'tests/workspace_ui_contract.cjs')],capture_output=True,text=True,timeout=10)
   self.assertEqual(done.returncode,0,done.stderr)
