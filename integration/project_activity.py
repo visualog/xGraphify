@@ -5,7 +5,7 @@ agent are independent observations; counts never imply whole-app coverage.
 """
 from datetime import datetime, timezone
 
-UI_VERSION = 'clarity-20261023-v3'
+UI_VERSION = 'context-20261026-v1'
 
 
 def seconds(value, now=None):

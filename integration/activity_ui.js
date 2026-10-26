@@ -48,11 +48,11 @@ function eligible(e){return (!channel.value||channel.value===e.channel)&&inScope
 function render(){
   const events=[...rows.values()].filter(eligible);
   flow.textContent=Object.entries(stages).map(([stage,label])=>`${label} ${events.filter(e=>e.channel==='mcp'&&e.stage===stage&&e.phase!=='start'&&['success','attested','pending-index'].includes(e.result)).length}`).join(' → ');
-  const scroll=list.scrollTop;const filtered=[...rows.values()].filter(eligible).sort((a,b)=>b.seq-a.seq).slice(0,80);
+  const scroll=list.scrollTop;const calls=GraphifyUI.calls([...rows.values()].filter(eligible),stream).slice(0,80),filtered=calls.map(c=>c.event);
   if(!filtered.length){list.replaceChildren(make('p','이 출처·프로젝트 범위의 활동이 없습니다.'));}
   else{for(const child of [...list.children])if(!child.dataset?.eventId)child.remove();}
   const visibleIds=new Set(filtered.map(e=>e.event_id));for(const [id,b]of rowButtons)b.hidden=!visibleIds.has(id);
-  for(const e of filtered){let b=rowButtons.get(e.event_id);if(!b){b=make('button',`${new Date(e.at).toLocaleString('ko-KR')} · ${stages[e.stage]} · ${results[e.result]||e.result}`);b.type='button';b.className='activity-row';b.dataset.eventId=e.event_id;b.dataset.result=e.result;b.append(make('small',`${channels[e.channel]} · ${e.refs.map(r=>r.relative_path||r.lesson_id||r.project_id).join(' · ')||e.code||'반환 노드 없음'}`));b.addEventListener('click',()=>choose(e,true));rowButtons.set(e.event_id,b);list.prepend(b);}b.hidden=false;b.setAttribute('aria-pressed',String(selected===e.event_id));}
+  for(const e of filtered){let b=rowButtons.get(e.event_id);if(!b){b=make('button',`${new Date(e.at).toLocaleString('ko-KR')} · ${stages[e.stage]} · ${results[e.result]||e.result}`);b.type='button';b.className='activity-row';b.dataset.eventId=e.event_id;b.dataset.result=e.result;b.append(make('small',`${channels[e.channel]} · ${e.refs.map(r=>r.relative_path||r.lesson_id||r.project_id).join(' · ')||e.code||'반환 노드 없음'}`));b.addEventListener('click',()=>{choose(e,true);const call=GraphifyUI.calls([...rows.values()],stream).find(c=>c.receipts.some(r=>r.event_id===e.event_id));if(call)detail.textContent+='\n\n호출 원시 영수증 (시작/결과 보존)\n'+JSON.stringify(call.receipts,null,2);});rowButtons.set(e.event_id,b);list.prepend(b);}b.hidden=false;b.setAttribute('aria-pressed',String(selected===e.event_id));}
   for(const [id,b]of rowButtons)if(!rows.has(id)){b.remove();rowButtons.delete(id);}
   list.scrollTop=scroll;
 }
@@ -95,6 +95,6 @@ function receive(workspace){
  }catch{connection.textContent='활동 데이터 확인 불가 · 이전 영수증만 표시';}
 }
 document.addEventListener('graphify-workspace',event=>receive(event.detail));
-try{const saved=JSON.parse(sessionStorage.getItem('graphify-activity-view')||'null');if(saved){document.getElementById('project-filter').value=saved.project||'';channel.value=saved.channel||'';follow.checked=Boolean(saved.follow);selected=saved.selected||null;document.getElementById('project-filter').dispatchEvent(new Event('change'));if(saved.position&&saved.scale&&typeof network.moveTo==='function')network.moveTo({position:saved.position,scale:saved.scale,animation:false});}}catch{}
+try{const saved=JSON.parse(sessionStorage.getItem('graphify-activity-view')||'null');if(saved){if(!location.search)document.getElementById('project-filter').value=saved.project||'';channel.value=saved.channel||'';follow.checked=Boolean(saved.follow);selected=saved.selected||null;if(!location.search)document.getElementById('project-filter').dispatchEvent(new Event('change'));if(!location.search&&saved.position&&saved.scale&&typeof network.moveTo==='function')network.moveTo({position:saved.position,scale:saved.scale,animation:false});}}catch{}
 render();
 })();

@@ -63,7 +63,7 @@ class ProjectEvidenceUI(unittest.TestCase):
         self.assertEqual(data["projects"]["p1"], attack)
         self.assertEqual(data["edges"][0]["evidence"][0]["excerpt"], attack)
         self.assertNotIn(b"<img", output)
-        self.assertEqual(output.count(b"</script>"), 2)
+        self.assertEqual(output.count(b"</script>"), 3)
 
     def test_different_graph_or_missing_native_contract_is_rejected(self):
         self.graph["links"][0]["target"] = "missing"
@@ -119,18 +119,18 @@ class Element {
   constructor(tag){this.tag=tag;this.children=[];this.style={};this.dataset={};this.listeners={};this.value='';this.checked=false;this._text='';}
   set id(v){this._id=v;elements.set(v,this);} get id(){return this._id;}
   set textContent(v){this._text=String(v);this.children=[];} get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
-  append(...nodes){this.children.push(...nodes);} replaceChildren(...nodes){this.children=[];this._text='';this.append(...nodes);}
+  prepend(...nodes){this.children.unshift(...nodes);}append(...nodes){this.children.push(...nodes);} replaceChildren(...nodes){this.children=[];this._text='';this.append(...nodes);}
   insertBefore(n){this.children.push(n);} setAttribute(){} addEventListener(type,fn){(this.listeners[type] ||= []).push(fn);}
   get firstElementChild(){return this.children[0];}
 }
-const window={};const document={createElement:t=>new Element(t),getElementById:id=>elements.get(id),querySelector:()=>header,addEventListener:()=>{}};
-for(const id of ['sidebar','search-wrap','legend-wrap','info-content','search','search-results']){const e=new Element('div');e.id=id;}
+const GraphifyUI=require(process.argv[2]);const sessionStorage={getItem(){return null},setItem(){}};const location={pathname:'/graph.html',search:''},history={pushState(){}};function matchMedia(){return {matches:false,addEventListener(){}};}const window={addEventListener(){}};const document={createElement:t=>new Element(t),getElementById:id=>elements.get(id),querySelector:()=>header,addEventListener:()=>{},dispatchEvent:()=>{}};
+for(const id of ['sidebar','search-wrap','legend-wrap','info-panel','info-content','search','search-results']){const e=new Element('div');e.id=id;}
 const header=new Element('h3');
 const RAW_NODES=[{id:'a',label:'A',color:{background:'#123'},font:{}},{id:'b',label:'B',color:{background:'#456'},font:{}}];
 const RAW_EDGES=[{from:'a',to:'b'}];
 const dataSet=rows=>{const m=new Map(rows.map(x=>[x.id,{...x}]));return{get:id=>id===undefined?[...m.values()]:m.get(id),update:rows=>rows.forEach(x=>m.set(x.id,{...(m.get(x.id)||{}),...x}))};};
 const nodesDS=dataSet(RAW_NODES),edgesDS=dataSet([{id:0,from:'a',to:'b'}]);
-const network={selectedEdges:[],unselected:0,on(){},fit(){},selectEdges(ids){this.selectedEdges=ids;},unselectAll(){this.selectedEdges=[];this.unselected++;}};
+const network={selectedEdges:[],unselected:0,on(){},fit(){},selectNodes(){},selectEdges(ids){this.selectedEdges=ids;},unselectAll(){this.selectedEdges=[];this.unselected++;}};
 const searchInput=elements.get('search'),searchResults=elements.get('search-results'),hiddenCommunities=new Set();
 function showInfo(){} function focusNode(){}
 '''
@@ -154,7 +154,7 @@ console.log('hidden relationship state cleared');
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "filter-regression.js"
             path.write_text(script)
-            result = subprocess.run([node, str(path)], text=True, capture_output=True)
+            result = subprocess.run([node, str(path), str(ROOT/'integration/ui_context.js')], text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("hidden relationship state cleared", result.stdout)
 

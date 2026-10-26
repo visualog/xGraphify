@@ -3,7 +3,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const elements=new Map(),listeners={};let strokes=[],lines=[],arcs=[],samples=[],curvePoint={x:27,y:43},scale=1,frames=new Map(),frameId=0,clock=0,fetches=0,poll;
 class Element{constructor(){this.children=[];this.dataset={};this.attrs={};this.listeners={};this.hidden=false;this.checked=false;this.value='';this._text='';}set id(v){this._id=v;elements.set(v,this)}get id(){return this._id}append(...n){this.children.push(...n)}set textContent(t){this._text=t;this.children=[]}get textContent(){return this._text+this.children.map(n=>n.textContent).join('')}replaceChildren(...n){this.children=n;this._text=''}setAttribute(k,v){this.attrs[k]=v}addEventListener(k,f){this.listeners[k]=f}}
 const document={head:new Element(),body:new Element(),hidden:false,createElement:()=>new Element(),getElementById:id=>elements.get(id),querySelector:()=>null,addEventListener(k,f){(listeners[k]||=[]).push(f)},dispatchEvent(e){for(const f of listeners[e.type]||[])f(e)}};
-for(const id of ['info-content']){const n=new Element();n.id=id}
+for(const id of ['info-content','info-panel']){const n=new Element();n.id=id}
 const CustomEvent=class{constructor(type,opts){this.type=type;this.detail=opts?.detail}};
 const raw=[{id:'p',kind:'project',project_id:'project'},{id:'a',kind:'document',project_id:'project'},{id:'b',kind:'document',project_id:'project'}];
 const DS=rows=>{const m=new Map(rows.map(r=>[r.id,{...r}]));return{get:id=>id===undefined?[...m.values()]:m.get(id),add:n=>m.set(n.id,n),update:rows=>rows.forEach(n=>m.set(n.id,{...m.get(n.id),...n}))}};
@@ -11,10 +11,10 @@ const nodesDS=DS(raw),edgesDS=DS([{id:0,from:'a',to:'b'},{id:'pa',from:'p',to:'a
 const via={x:35,y:100},curve={getViaNode:()=>via,getPoint(t,v){samples.push({t,via:v});return {...curvePoint}}};
 const ctx={save(){},restore(){},setLineDash(){},strokeRect(){strokes.push('halo')},fillText(){},beginPath(){},arc(x,y,r){arcs.push({x,y,r})},stroke(){},fill(){},moveTo(x,y){lines.push([x,y])},lineTo(){},closePath(){}};
 const network={body:{edges:{pa:{connected:true,options:{},edgeType:curve}}},renderer:{dragging:false,zooming:false,options:{hideEdgesOnDrag:true}},on(k,f){handlers[k]=f},redraw(){handlers.beforeDrawing?.(ctx);handlers.afterDrawing?.(ctx)},getScale:()=>scale,getPositions:ids=>Object.fromEntries(ids.map((id,i)=>[id,{x:i*100,y:0}])),getBoundingBox:()=>({left:0,top:0,right:10,bottom:10}),unselectAll(){},fit(){throw Error('poll must never fit')}};
-const GraphifyGraph={nodeMeta:new Map(raw.map(n=>[n.id,n])),projectFilter:{value:''},projectsFor:n=>n?[n.project_id]:[],showProject(){},applyView(){document.dispatchEvent(new CustomEvent('graphify-view-changed'))},revision:'g'};
+const GraphifyGraph={nodeMeta:new Map(raw.map(n=>[n.id,n])),projectFilter:{value:''},projectsFor:n=>n?[n.project_id]:[],showProject(){},applyView(){document.dispatchEvent(new CustomEvent('graphify-view-changed'))},workspaceHref:()=>'/',restoreRoute(){},setReceiptRoute(){},revision:'g'};
 const activity={status:'running',label:'작업 중',running_chats:1,waiting_chats:0,running_calls:0,agent_ids:[],tasks:[],agent_note:'미연결'};
 const payload={ui_version:'activity-20261023-v1',projects:[{project_id:'project',label:'Project',activity}],snapshot:{fresh:true},activity:{graph_revision:'g'}};
-const c={document,CustomEvent,Event:CustomEvent,GraphifyGraph,GraphifyProjectActivity:require('../integration/project_activity.js'),RAW_NODES:raw,nodesDS,edgesDS,network,Map,Set,Date,JSON,location:{pathname:'/graph.html',search:''},performance:{now:()=>clock},matchMedia:()=>({matches:false,addEventListener(){}}),requestAnimationFrame:f=>{frames.set(++frameId,f);return frameId},cancelAnimationFrame:id=>frames.delete(id),fetch:async()=>{fetches++;return{ok:true,json:async()=>structuredClone(payload)}},setTimeout:f=>{poll=f;return 1},clearTimeout(){}};
+const window={addEventListener(){}};const c={window,GraphifyUI:require('../integration/ui_context.js'),document,CustomEvent,Event:CustomEvent,GraphifyGraph,GraphifyProjectActivity:require('../integration/project_activity.js'),RAW_NODES:raw,nodesDS,edgesDS,network,Map,Set,Date,JSON,location:{pathname:'/graph.html',search:''},performance:{now:()=>clock},matchMedia:()=>({matches:false,addEventListener(){}}),requestAnimationFrame:f=>{frames.set(++frameId,f);return frameId},cancelAnimationFrame:id=>frames.delete(id),fetch:async()=>{fetches++;return{ok:true,json:async()=>structuredClone(payload)}},setTimeout:f=>{poll=f;return 1},clearTimeout(){}};
 vm.runInNewContext(fs.readFileSync(require('node:path').join(__dirname,'../integration/graph_activity.js'),'utf8'),c);
 (async()=>{await new Promise(r=>setImmediate(r));assert.equal(frames.size,0,'status marker is static without a receipt');network.redraw();assert.ok(strokes.length>0);
 const emit=e=>document.dispatchEvent(new CustomEvent('graphify-evidence-effect',{detail:{receipt:e,replay:false}}));
@@ -28,5 +28,9 @@ clock=2200;for(const [id,f]of [...frames]){frames.delete(id);f()}arcs=[];network
 elements.get('project-motion-pause').listeners.click();assert.equal(frames.size,0,'pause stops the loop');emit({...e,stage:'source'});assert.equal(frames.size,0,'paused receipt does not accumulate animation');await poll();assert.ok(fetches>1,'pause keeps state polling');
 elements.get('project-motion-pause').listeners.click();elements.get('project-reduce-motion').checked=true;elements.get('project-reduce-motion').listeners.change();assert.equal(frames.size,0,'reduced motion is static');
 document.hidden=true;document.dispatchEvent(new CustomEvent('visibilitychange'));assert.equal(frames.size,0,'background has no animation loop');
+elements.get('info-content').textContent='selected evidence stays open';
+payload.activity.graph_revision='new-revision-12345';await poll();
+const notice=elements.get('graph-update-notice');assert.equal(notice.hidden,false);assert.match(notice.textContent,/현재 표시 구조 g · 새 구조 new-revisi/);assert.equal(elements.get('info-content').textContent,'selected evidence stays open');assert.equal(notice.children.at(-1).target,'_blank');
+
 console.log('native centreline, live geometry, reverse travel, hidden/missing edges, bounded RAF, pause, reduced motion and no camera move passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

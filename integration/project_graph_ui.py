@@ -69,7 +69,7 @@ def enhance_html(raw: bytes, graph: dict, project_labels: dict[str, str]) -> byt
     graph_activity_js = Path(__file__).with_name('graph_activity.js').read_text()
     activity_js = Path(__file__).with_name('activity_ui.js').read_text()
     activity_payload = {'revision':hashlib.sha256(json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
-    injection = _STYLE + '\n<script src="/project_activity.js"></script>\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
+    injection = _STYLE + '\n<script src="/project_activity.js"></script><script src="/ui_context.js"></script>\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
         "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + '\n' + activity_js.replace('__ACTIVITY_GRAPH__', _script_json(activity_payload)) + '\n' + graph_activity_js + '\n' + Path(__file__).with_name('graph_layout.js').read_text() + "\n</script>\n"
     return text.replace("</body>", injection + "</body>", 1).encode("utf-8")
 
@@ -104,6 +104,7 @@ _STYLE = """<style id="graphify-project-evidence-style">
 _JAVASCRIPT = r"""(function () {
 'use strict';
 const meta = __PROJECT_EVIDENCE_DATA__;
+const UI=GraphifyUI,camera=UI.camera(network,document,matchMedia('(prefers-reduced-motion: reduce)'));
 const nodeMeta = new Map(meta.nodes.map(n => [String(n.id), n]));
 const edgeMeta = new Map(meta.edges.map(e => [e.native_id, e]));
 const nativeColors = new Map(RAW_NODES.map(n => [String(n.id), n.color]));
@@ -152,7 +153,24 @@ function allowedNodes() {
   return allowed;
 }
 let allowed=allowedNodes();
-let displayedSelection=null;
+let displayedSelection=null,restoringRoute=false,evidenceOpener=null;
+function saveView(){if(restoringRoute)return;UI.saveView(sessionStorage,UI.href(location.pathname,UI.route(location.search)),{position:network.getViewPosition?.(),scale:network.getScale?.(),scroll:document.getElementById('sidebar').scrollTop});}
+for(const name of ['dragEnd','zoom','animationFinished'])network.on(name,saveView);document.addEventListener('pointerdown',saveView,true);document.addEventListener('keydown',saveView,true);window.addEventListener('pagehide',saveView);
+function currentRoute(){return {project:projectFilter.value,node:displayedSelection?.kind==='node'?displayedSelection.id:null,relation:displayedSelection?.kind==='edge'?(edgeMeta.get(displayedSelection.id)?.relation_id||String(displayedSelection.id)):displayedSelection?.kind==='receipt'?displayedSelection.id:null,view:mode.value};}
+function workspaceHref(){const picked=displayedSelection,owner=picked?.kind==='node'?projectsFor(nodeMeta.get(picked.id))[0]:picked?.kind==='edge'?projectsFor(nodeMeta.get(String(edgeMeta.get(picked.id)?.source)))[0]:picked?.project;return UI.href('/',{...currentRoute(),project:projectFilter.value||owner||'',view:'work'});}
+function rememberRoute(){if(restoringRoute)return;const url=UI.href('/graph.html',currentRoute());if(location.pathname+location.search!==url)history.pushState(null,'',url);const home=document.querySelector('.graph-activity-head a');if(home)home.href=workspaceHref();}
+function openEvidence(){const host=document.getElementById('info-panel');if(!restoringRoute)evidenceOpener=document.activeElement;host.hidden=false;}
+function closeEvidence(){document.getElementById('info-panel').hidden=true;displayedSelection=null;network.unselectAll();rememberRoute();(evidenceOpener?.isConnected?evidenceOpener:searchInput).focus({preventScroll:true});}
+function restoreRoute(){const r=UI.route(location.search);restoringRoute=true;projectFilter.value=projectIds.includes(r.project)?r.project:'';if(['project','community'].includes(r.view))mode.value=r.view;displayedSelection=null;applyView(false);
+ if(r.node&&nodeMeta.has(r.node)){const n=nodeMeta.get(r.node);if(!nodesDS.get(n.id)?.hidden){network.selectNodes([n.id]);showInfo(n.id);}}
+ else if(r.relation){const e=[...edgeMeta.values()].find(e=>e.relation_id===r.relation||String(e.native_id)===r.relation);if(e&&!nodesDS.get(e.source)?.hidden&&!nodesDS.get(e.target)?.hidden){network.selectEdges([e.native_id]);showEdge(e.native_id,false);}}
+ else if(projectFilter.value)showProject(projectFilter.value);
+ if(!displayedSelection){document.getElementById('info-content').replaceChildren(el('p',r.node||r.relation?'현재 구조에서 이 선택을 확인할 수 없습니다.':'프로젝트나 지식을 선택하세요.'));}
+ const saved=UI.readView(sessionStorage,UI.href(location.pathname,UI.route(location.search)));if(saved?.position&&saved.scale)network.moveTo({position:saved.position,scale:saved.scale,animation:false});if(saved)document.getElementById('sidebar').scrollTop=saved.scroll||0;restoringRoute=false;
+}
+const close=el('button','닫기','cross-button');close.type='button';close.id='close-graph-evidence';close.addEventListener('click',closeEvidence);document.getElementById('info-panel').prepend(close);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&displayedSelection){e.preventDefault();closeEvidence();}});
+window.addEventListener('popstate',restoreRoute);
 function applyView(doFit) {
   allowed=allowedNodes(); const communityMode=mode.value==='community';
   const updates=RAW_NODES.map(n=>{
@@ -205,7 +223,7 @@ function evidenceDetails(parent, evidence) {
 }
 function showEdge(nativeId, doFocus) {
   const e=edgeMeta.get(Number(nativeId)); if(!e) return;
-  displayedSelection={kind:'edge',id:e.native_id};
+  openEvidence();displayedSelection={kind:'edge',id:e.native_id};
   document.querySelector('#info-panel h3').textContent='연결 근거';
   const panel=document.getElementById('info-content'); panel.replaceChildren(); panel.append(el('b',`${nodeName(e.source)} ↔ ${nodeName(e.target)}`));
   field(panel,'관계',relationName(e)); field(panel,'연결 이유',e.reason || `원문에서 추출한 ${e.relation || '관계'}`);
@@ -216,12 +234,14 @@ function showEdge(nativeId, doFocus) {
   field(panel,'한계',e.limitations); field(panel,'관계 ID',e.relation_id);
   evidenceDetails(panel,e.evidence);
   if(!Array.isArray(e.evidence) || !e.evidence.length) {field(panel,'추출 출처',e.source_file);field(panel,'출처 줄',e.source_location);field(panel,'출처 SHA256',e.source_sha256);}
+  const raw=el('details');raw.append(el('summary','원시 관계 메타데이터'),el('pre',JSON.stringify(e,null,2)));panel.append(raw);
+  rememberRoute();const listLink=el('a','목록에서 선택 보기 ↗');listLink.href=workspaceHref();panel.append(listLink);if(typeof CustomEvent!=='undefined')document.dispatchEvent(new CustomEvent('graphify-relation-selected'));
   if(doFocus) {network.selectEdges([e.native_id]);network.fit({nodes:[e.source,e.target],animation:true});}
 }
 
 showInfo=function(nodeId) {
   const n=nodeMeta.get(String(nodeId)); if(!n) return;
-  displayedSelection={kind:'node',id:String(nodeId)};
+  openEvidence();displayedSelection={kind:'node',id:String(nodeId)};
   document.querySelector('#info-panel h3').textContent='선택한 항목';
   const panel=document.getElementById('info-content');panel.replaceChildren(el('h2',n.label));
   const details=el('section',undefined,'cross-meta');
@@ -236,13 +256,13 @@ showInfo=function(nodeId) {
   details.append(provenance);
   const links=reasoned.filter(e=>String(e.source)===String(nodeId) || String(e.target)===String(nodeId));
   if(links.length) {field(details,'연결 이유',`${links.length}개`);links.slice(0,16).forEach(e=>{const b=el('button',`${relationName(e)} · ${nodeName(String(e.source)===String(nodeId)?e.target:e.source)}`,'cross-button cross-link-button');b.type='button';b.addEventListener('click',()=>showEdge(e.native_id,true));details.append(b);});}
-  panel.append(details);
+  const raw=el('details');raw.append(el('summary','원시 지식 메타데이터'),el('pre',JSON.stringify(n,null,2)));details.append(raw);panel.append(details);rememberRoute();if(n.kind!=='project'){const listLink=el('a','목록에서 선택 보기 ↗');listLink.href=workspaceHref();panel.append(listLink);}
   if(typeof CustomEvent!=='undefined') document.dispatchEvent(new CustomEvent('graphify-node-selected',{detail:{project_id:n.kind==='project'?n.project_id:null}}));
 };
-network.on('click',p=>{if(!p.nodes.length && p.edges.length) showEdge(p.edges[0],false);else if(!p.nodes.length && !p.edges.length) displayedSelection=null;});
+network.on('click',p=>{if(!p.nodes.length && p.edges.length) showEdge(p.edges[0],false);else if(!p.nodes.length && !p.edges.length){displayedSelection=null;rememberRoute();}});
 view.addEventListener('click',()=>{if(picker.value!=='') showEdge(Number(picker.value),true);});
 picker.addEventListener('change',()=>{if(picker.value!=='') showEdge(Number(picker.value),true);});
-projectFilter.addEventListener('change',()=>applyView(true)); mode.addEventListener('change',()=>applyView(false)); related.addEventListener('change',()=>applyView(true));
+projectFilter.addEventListener('change',()=>{applyView(true);rememberRoute();}); mode.addEventListener('change',()=>{applyView(false);rememberRoute();}); related.addEventListener('change',()=>applyView(true));
 fit.addEventListener('click',()=>applyView(true));
 document.addEventListener('change',e=>{if(e.target.closest && e.target.closest('#legend-wrap')) applyView(false);});
 
@@ -252,12 +272,13 @@ searchInput.addEventListener('input',event=>{
   if(!q) {searchResults.style.display='none';return;}
   const matches=RAW_NODES.filter(n=>!nodesDS.get(n.id).hidden && (n.label.toLowerCase().includes(q) || projectsFor(nodeMeta.get(String(n.id))).some(p=>projectName(p).toLowerCase().includes(q)))).slice(0,20);
   searchResults.style.display=matches.length?'block':'none';
-  matches.forEach(n=>{const item=el('div',n.label,'search-item');item.style.borderLeft=`3px solid ${colorFor(projectsFor(nodeMeta.get(String(n.id)))[0])}`;item.addEventListener('click',()=>{focusNode(n.id);searchResults.style.display='none';searchInput.value='';});searchResults.append(item);});
+  matches.forEach(n=>{const item=el('button',n.label,'search-item');item.type='button';item.style.borderLeft=`3px solid ${colorFor(projectsFor(nodeMeta.get(String(n.id)))[0])}`;item.addEventListener('click',event=>{focusNode(n.id);evidenceOpener=searchInput;searchResults.style.display='none';searchInput.value='';if(event?.detail===0){const heading=document.querySelector('#info-content h2');heading?.setAttribute('tabindex','-1');heading?.focus({preventScroll:true});}});searchResults.append(item);});
 },true);
-searchInput.addEventListener('keydown',event=>{if(event.key==='Enter' && searchResults.firstElementChild){event.preventDefault();searchResults.firstElementChild.click();}});
+searchInput.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp'].includes(event.key)&&searchResults.children.length){event.preventDefault();searchResults.children[event.key==='ArrowDown'?0:searchResults.children.length-1].focus();}if(event.key==='Enter'&&searchResults.firstElementChild){event.preventDefault();searchResults.firstElementChild.click();}});
+searchResults.addEventListener('keydown',event=>{const rows=[...searchResults.children],index=rows.indexOf(document.activeElement);if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();rows[(index+(event.key==='ArrowDown'?1:rows.length-1))%rows.length]?.focus();}if(event.key==='Escape'){searchResults.style.display='none';searchInput.focus({preventScroll:true});}});
 try { const requested=new URLSearchParams(location.search).get('project'); if(projectIds.includes(requested))projectFilter.value=requested; } catch {}
 function showProject(pid){const n=[...nodeMeta.values()].find(n=>n.kind==='project'&&projectsFor(n).includes(pid));if(n){network.selectNodes([n.id]);showInfo(n.id);document.dispatchEvent(new CustomEvent('graphify-project-selected',{detail:pid}));}}
-window.GraphifyGraph={nodeMeta,edgeMeta,projectFilter,projectsFor,colorFor,applyView,showProject,revision:meta.revision};
+window.GraphifyGraph={nodeMeta,edgeMeta,projectFilter,projectsFor,colorFor,applyView,showProject,restoreRoute,workspaceHref,rememberRoute,camera,selection:()=>displayedSelection,setReceiptRoute(id,project,restore=false){const prior=restoringRoute;restoringRoute=restore;displayedSelection={kind:'receipt',id,project};rememberRoute();restoringRoute=prior;},revision:meta.revision};
 const canvas=document.querySelector('#graph canvas');if(canvas){canvas.setAttribute('aria-label','지식 그래프 · 키보드로 프로젝트 목록에서 선택할 수 있습니다');canvas.setAttribute('role','img');}
-applyView(false);
+restoreRoute();
 })();"""

@@ -1,6 +1,6 @@
 /* Shared wording for the single server activity projection. No collection. */
 (function(root){'use strict';
-const VERSION='clarity-20261023-v3';
+const VERSION='context-20261026-v1';
 const labels={running:'작업 중 · 앱에서 확인',waiting:'답변 필요 · 앱에서 확인',idle:'유휴 · 앱에서 확인',completed:'완료 보고 · 앱에서 확인',stopped:'종료 보고',not_loaded:'로드되지 않음',unknown:'현재 상태 확인 불가'};
 function view(p){return p.activity||{status:p.status||'unknown',label:labels[p.status]||labels.unknown,coverage:p.session_coverage,running_chats:p.running_sessions,waiting_chats:p.waiting_sessions,running_calls:p.running_mcp_calls||0,counts_exact:false,tasks:[],actions:[],agent_ids:[],agent_note:'세부 에이전트 정보 미연결',observed_at:p.last_status_check};}
 function counts(a){return (a.running_chats==null?'진행·답변 필요 수 미확인':`확인된 채팅 ${a.running_chats} 진행 · ${a.waiting_chats??'미확인'} 답변 필요${a.counts_exact?'':' · 일부 상태 미확인'}`)+` / 도구 ${a.running_calls} 실행`+(a.scoped_issues?` · 개별 작업 오류/차단 ${a.scoped_issues}`:'');}

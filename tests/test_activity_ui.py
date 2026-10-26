@@ -7,7 +7,7 @@ class ActivityUI(unittest.TestCase):
   node=shutil.which('node')
   if not node:self.skipTest('Node unavailable')
   setup=r'''
-const assert=require('node:assert/strict'),elements=new Map(),listeners={};let effects=[],clears=0;
+const GraphifyUI=require(process.argv[2]);const assert=require('node:assert/strict'),elements=new Map(),listeners={};let effects=[],clears=0;
 class Element{
  constructor(){this.children=[];this.dataset={};this.listeners={};this.attrs={};this._text='';this.value='';this.checked=false;this.hidden=false;this.scrollTop=0;}
  set id(v){this._id=v;elements.set(v,this)}get id(){return this._id}
@@ -35,6 +35,6 @@ console.log('stable receipts, original time, no camera move, replay separation a
 '''
   with tempfile.TemporaryDirectory() as folder:
    path=Path(folder)/'ui.cjs';path.write_text(setup+(ROOT/'integration/activity_ui.js').read_text().replace('__ACTIVITY_GRAPH__','{}')+verify)
-   result=subprocess.run([node,str(path)],capture_output=True,text=True,timeout=10)
+   result=subprocess.run([node,str(path),str(ROOT/'integration/ui_context.js')],capture_output=True,text=True,timeout=10)
   self.assertEqual(result.returncode,0,result.stderr)
 if __name__=='__main__':unittest.main()
