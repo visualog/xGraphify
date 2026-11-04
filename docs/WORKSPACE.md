@@ -89,3 +89,33 @@ DOM 계약 검사는 상태/선택/큐/만료·오류 동작의 모델 검사다
 타 채팅 에이전트·turn 구독은 포함하지 않는다. 수집기 자체 실행과 사용자 작업을
 구분하고 420초 뒤 미갱신 데이터는 확인 불가로 표시한다. 아래의 수동 스냅샷
 검증 설명은 해당 시점과 revision의 범위다.
+
+## 프로젝트 감독 표시
+
+감독 배지는 지식 그래프 원본의 노드·관계를 바꾸지 않는 표시다. 그래프의 배지나 프로젝트를 선택하면 **감독 설정**, **최근 예약 판단**, **검증된 작업 결과**를 따로 확인할 수 있다. 앱의 감독 설정만 활성이라고 해서 실제 예약 실행이나 작업 진전으로 표시하지 않는다.
+
+로컬 서버 실행에 다음 옵션을 추가한다. `--supervision-project`는 등록된 중앙 프로젝트 ID이고, `--supervision-config`는 연결할 Codex heartbeat 하나의 실제 `automation.toml`이다. `--supervision-label`과 `--supervision-receipt`는 선택 사항이다. 서버는 지정된 파일만 읽으며 자동화 프롬프트는 응답에 포함하지 않는다. 프로젝트 설정, 자동화 설정, 지식 그래프 원본에 쓰지 않는다.
+
+```sh
+--supervision-project prj-c7cd653d0f1d \
+--supervision-config /absolute/path/to/xgraphify-xweather/automation.toml \
+--supervision-label 'xGraphify' \
+--supervision-receipt /absolute/path/to/display-cache/xweather-supervision.json
+```
+
+마지막 경로는 별도의 외부 수집기가 실제 감독 실행에서 만든 최소 영수증이다. 다음은 **예시**이며 화면에 실제 증거로 설치하지 않는다. 기록을 교체할 때는 같은 폴더의 임시 파일에서 원자적으로 교체한다. 앱 자동화 등록이나 일반 xWeather 실행기 결과를 감독 실행으로 재분류하지 않는다. 파일이 없으면 ‘첫 실행 미확인’을 표시한다.
+
+```json
+{
+  "schema_version": 1,
+  "project_id": "prj-c7cd653d0f1d",
+  "automation_id": "xgraphify-xweather",
+  "supervisor_thread_id": "actual-supervisor-thread-id",
+  "run_id": "actual-run-id",
+  "started_at": "2000-01-01T00:00:00Z",
+  "observed_at": "2000-01-01T00:01:00Z",
+  "decision": "no_change"
+}
+```
+
+판단은 `proceed`, `overlap`, `no_change`, `blocked`, `complete` 중 하나다. 검증된 작업 결과가 있을 때만 `last_work`에 `step_id`, `commit_sha`(40자리), `verified_at`, `result`(`pass`, `fail`, `partial`)를 넣는다. 일치하지 않는 프로젝트·자동화·감독 채팅의 영수증은 화면에 표시하지 않는다. 예약 실행을 자동으로 영수증에 연결하는 수집기는 이 읽기 전용 서버에 포함되지 않는다.

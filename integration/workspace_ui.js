@@ -36,6 +36,7 @@ function renderProjects(){
   let b=cards.get(p.project_id);if(!b){b=make('button');b.type='button';b.className='project-row';for(let i=0;i<4;i++)b.append(make('span'));b.addEventListener('click',()=>selectProject(p.project_id));cards.set(p.project_id,b);$('projects').append(b);}
   b.hidden=!p.label.toLocaleLowerCase().includes(query)||($('active-only').checked&&!['running','waiting'].includes(a.status))||($('reply-only').checked&&!a.waiting_chats);b.dataset.projectId=p.project_id;b.dataset.status=a.status;const cells=b.children;
   cells[0].className='project-name';cells[0].textContent=p.label;
+  if(p.supervision){const mark=make('small',GraphifySupervision.caption(p.supervision));mark.className='supervision-chip';cells[0].append(' ',mark);}
   cells[1].className='current-task';cells[1].textContent=PA.current(a);cells[1].title=PA.current(a);
   cells[2].replaceChildren(badge(a.status));
   if(a.scoped_issues)cells[2].append(make('small','개별 작업 확인 필요'));
@@ -80,6 +81,7 @@ function renderSelection(){
  $('overview').hidden=true;$('project-detail').hidden=false;$('detail-title').textContent=p.label;
  const a=PA.view(p);$('project-status').textContent=`${PA.status(a)} · 앱 확인 ${PA.relative(a.app_observed_at||a.observed_at)}${a.counts_exact?'':' · 일부 상태 미확인'}`;
  $('project-status').title=PA.time(a)+' · '+PA.counts(a);
+ globalThis.GraphifySupervision?.render($('workspace-supervision'),p.supervision);
  $('search-scope').textContent=`${p.label} · 문서 ${p.documents}개 · 학습 ${p.lessons}개`;
  $('native-graph').href='/graph.html?project='+encodeURIComponent(project);
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
@@ -169,7 +171,7 @@ async function poll(){if(polling)return;polling=true;try{
  if(update.reset){queue.clear();selectedEvent=null;detailVersion=null;}
  queue.add((document.hidden?[]:update.fresh).filter(e=>!project||e.project_id===project));if(!effect)drain();
  renderProjects();renderAppSync();renderSelection();save();
- }catch(e){if(state){state={...state,snapshot:{...state.snapshot,fresh:false,fetch_error:true},projects:state.projects.map(p=>({...p,status:'unknown',activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가 · 서버 연결 실패',running_chats:null,waiting_chats:null,running_calls:0,tasks:[],actions:[]}})),calls:state.calls.map(c=>({...c,status:c.status==='running'?'unknown':c.status}))};renderProjects();renderSelection();renderAppSync();}$('connection').textContent='연결 끊김 · 현재 상태 확인 불가';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
+ }catch(e){if(state){state={...state,snapshot:{...state.snapshot,fresh:false,fetch_error:true},projects:state.projects.map(p=>({...p,supervision:globalThis.GraphifySupervision?.stale(p.supervision),status:'unknown',activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가 · 서버 연결 실패',running_chats:null,waiting_chats:null,running_calls:0,tasks:[],actions:[]}})),calls:state.calls.map(c=>({...c,status:c.status==='running'?'unknown':c.status}))};renderProjects();renderSelection();renderAppSync();}$('connection').textContent='연결 끊김 · 현재 상태 확인 불가';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
  finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
 $('back').addEventListener('click',()=>{project=null;renderSelection();$('project-query').focus();save();});$('refresh').addEventListener('click',()=>{fileVersion=null;detailVersion=null;poll();});$('project-query').addEventListener('input',()=>{if(state)renderProjects();});['active-only','reply-only'].forEach(id=>$(id).addEventListener('change',()=>renderProjects()));
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.tab;renderSelection();save();}));

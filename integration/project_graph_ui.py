@@ -69,7 +69,7 @@ def enhance_html(raw: bytes, graph: dict, project_labels: dict[str, str]) -> byt
     graph_activity_js = Path(__file__).with_name('graph_activity.js').read_text()
     activity_js = Path(__file__).with_name('activity_ui.js').read_text()
     activity_payload = {'revision':hashlib.sha256(json.dumps(graph, sort_keys=True, separators=(',', ':')).encode()).hexdigest()}
-    injection = _STYLE + '\n<script src="/project_activity.js"></script>\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
+    injection = _STYLE + '\n<script src="/project_activity.js"></script><script src="/supervision.js"></script>\n<script id="' + MARKER + '">\n' + _JAVASCRIPT.replace(
         "__PROJECT_EVIDENCE_DATA__", _script_json(payload)) + '\n' + activity_js.replace('__ACTIVITY_GRAPH__', _script_json(activity_payload)) + '\n' + graph_activity_js + '\n' + Path(__file__).with_name('graph_layout.js').read_text() + "\n</script>\n"
     return text.replace("</body>", injection + "</body>", 1).encode("utf-8")
 

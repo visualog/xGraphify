@@ -63,7 +63,8 @@ class ProjectEvidenceUI(unittest.TestCase):
         self.assertEqual(data["projects"]["p1"], attack)
         self.assertEqual(data["edges"][0]["evidence"][0]["excerpt"], attack)
         self.assertNotIn(b"<img", output)
-        self.assertEqual(output.count(b"</script>"), 2)
+        self.assertIn(b'<script src="/supervision.js"></script>', output)
+        self.assertEqual(output.count(b"</script>"), 3)
 
     def test_different_graph_or_missing_native_contract_is_rejected(self):
         self.graph["links"][0]["target"] = "missing"

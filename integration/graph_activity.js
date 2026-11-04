@@ -1,6 +1,6 @@
 /* Display-only project state. Knowledge facts and identity colors stay intact. */
 (function(){'use strict';
-const G=GraphifyGraph,PA=GraphifyProjectActivity,make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
+const G=GraphifyGraph,PA=GraphifyProjectActivity,S=GraphifySupervision,make=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const panel=make('section');panel.id='project-activity-panel';panel.setAttribute('aria-label','활동 중인 프로젝트');
 const head=make('div');head.className='graph-activity-head';head.append(make('h2','지식 그래프'));
 const home=make('a','프로젝트 상황판 ↗');home.href='/';head.append(home);panel.append(head);
@@ -23,6 +23,29 @@ function projectNodes(pid){return [...G.nodeMeta.values()].filter(n=>n.kind==='p
 function ensureAnchors(){for(const p of payload.projects){if(projectNodes(p.project_id).length)continue;const members=[...G.nodeMeta.values()].filter(n=>G.projectsFor(n).includes(p.project_id)),pos=network.getPositions(members.map(n=>n.id)),points=Object.values(pos);const id='display-project:'+p.project_id,index=payload.projects.indexOf(p);const node={id,label:p.label,kind:'project',project_id:p.project_id,display_only:true};
  G.nodeMeta.set(id,node);const raw={id,label:p.label,shape:'box',physics:false,x:points.length?points.reduce((v,p)=>v+p.x,0)/points.length:120*(index%6),y:points.length?points.reduce((v,p)=>v+p.y,0)/points.length:100*Math.floor(index/6)};RAW_NODES.push(raw);nodesDS.add(raw);anchors.set(p.project_id,id);
 }}
+const graphHost=document.getElementById('graph'),supervisionChips=new Map();
+if(getComputedStyle(graphHost).position==='static')graphHost.style.position='relative';
+function placeSupervisionChips(){
+ const visible=new Set();
+ for(const p of payload?.projects||[]){
+  if(!p.supervision)continue;
+  const node=projectNodes(p.project_id).find(n=>!nodesDS.get(n.id)?.hidden);
+  if(!node)continue;
+  const b=network.getBoundingBox(node.id),point=network.canvasToDOM({x:(b.left+b.right)/2,y:b.bottom});
+  if(point.x<30||point.x>graphHost.clientWidth-30||point.y<0||point.y>graphHost.clientHeight-28)continue;
+  visible.add(p.project_id);
+  let chip=supervisionChips.get(p.project_id);
+  if(!chip){
+   chip=make('button');chip.type='button';chip.className='supervision-chip graph-supervision-chip';
+   chip.addEventListener('click',()=>{openProject(p.project_id);document.querySelector('#graph-supervision h3')?.focus();});
+   supervisionChips.set(p.project_id,chip);graphHost.append(chip);
+  }
+  const label=S.caption(p.supervision);
+  if(chip.textContent!==label){chip.textContent=label;chip.setAttribute('aria-label',p.label+' · '+label+' 상세 보기');}
+  chip.style.left=point.x+'px';chip.style.top=(point.y+6)+'px';chip.hidden=false;
+ }
+ for(const [id,chip] of supervisionChips)if(!visible.has(id))chip.hidden=true;
+}
 function scopeProjects(){return payload?.projects.filter(p=>!G.projectFilter.value||p.project_id===G.projectFilter.value)||[];}
 function allowedByActivity(p){const a=PA.view(p);return (!only.checked||['running','waiting'].includes(a.status))&&(!reply.checked||a.waiting_chats>0);}
 function maskActivity(refreshBase=false){if(!payload)return;if(refreshBase||!baseNodes.size){baseNodes=new Map(nodesDS.get().map(n=>[n.id,Boolean(n.hidden)]));baseEdges=new Map(edgesDS.get().map(e=>[e.id,Boolean(e.hidden)]));}
@@ -33,9 +56,9 @@ function maskActivity(refreshBase=false){if(!payload)return;if(refreshBase||!bas
  effect=null;updateMotion();network.redraw();}
 function applyActivityFilter(){G.applyView(false);maskActivity(true);}
 function openProject(pid){selected=pid;G.showProject(pid);renderDetail();renderCards();}
-function renderDetail(){if(!payload||!selected)return;const p=payload.projects.find(p=>p.project_id===selected);if(!p)return;let d=document.getElementById('project-state-detail');if(!d){d=make('section');d.id='project-state-detail';document.getElementById('info-content').prepend(d);}const a=PA.view(p),parts=[PA.status(a),PA.current(a),PA.relative(a.app_observed_at||a.observed_at)];const sig=JSON.stringify([parts,a.agent_ids,a.running_chats,a.waiting_chats,a.running_calls]);if(d.dataset.signature===sig)return;d.dataset.signature=sig;d.replaceChildren(make('strong',parts[0]),make('p',parts[1]),make('p','앱 확인 '+parts[2]));
- const details=make('details');details.append(make('summary','상태와 수집 정보'),make('p',PA.counts(a)),make('p',PA.time(a)),make('p',a.agent_note),make('p',a.attribution_note));if(a.agent_ids.length)details.append(make('p','현재 채팅의 에이전트: '+a.agent_ids.join(' · ')));d.append(details);const link=make('a','작업·자료·학습 보기 →');link.href='/?project='+encodeURIComponent(p.project_id);d.append(link);}
-function renderCards(){if(!payload)return;for(const p of payload.projects){const a=PA.view(p);const b=document.querySelector(`.project-legend-item[data-project-id="${p.project_id}"]`);if(b){b.dataset.status=a.status;b.hidden=!allowedByActivity(p);b.setAttribute('aria-pressed',String(G.projectFilter.value===p.project_id));const small=b.querySelector('small');if(small)small.textContent=PA.status(a);b.title=p.label+' · '+PA.status(a)+' · '+PA.current(a);}}
+function renderDetail(){if(!payload||!selected)return;const p=payload.projects.find(p=>p.project_id===selected);if(!p)return;let d=document.getElementById('project-state-detail');if(!d){d=make('section');d.id='project-state-detail';document.getElementById('info-content').prepend(d);}const a=PA.view(p),parts=[PA.status(a),PA.current(a),PA.relative(a.app_observed_at||a.observed_at)];const sig=JSON.stringify([parts,a.agent_ids,a.running_chats,a.waiting_chats,a.running_calls]);if(d.dataset.signature===sig){const supervisor=d.querySelector('#graph-supervision');if(supervisor)S.render(supervisor,p.supervision);return;}d.dataset.signature=sig;d.replaceChildren(make('strong',parts[0]),make('p',parts[1]),make('p','앱 확인 '+parts[2]));
+ const details=make('details');details.append(make('summary','상태와 수집 정보'),make('p',PA.counts(a)),make('p',PA.time(a)),make('p',a.agent_note),make('p',a.attribution_note));if(a.agent_ids.length)details.append(make('p','현재 채팅의 에이전트: '+a.agent_ids.join(' · ')));d.append(details);const supervisor=make('section');supervisor.id='graph-supervision';S.render(supervisor,p.supervision);d.append(supervisor);const link=make('a','작업·자료·학습 보기 →');link.href='/?project='+encodeURIComponent(p.project_id);d.append(link);}
+function renderCards(){if(!payload)return;for(const p of payload.projects){const a=PA.view(p);const b=document.querySelector(`.project-legend-item[data-project-id="${p.project_id}"]`);if(b){b.dataset.status=a.status;b.hidden=!allowedByActivity(p);b.setAttribute('aria-pressed',String(G.projectFilter.value===p.project_id));const small=b.querySelector('small');if(small)small.textContent=PA.status(a)+(p.supervision?' · '+S.caption(p.supervision):'');b.title=p.label+' · '+PA.status(a)+' · '+PA.current(a);}}
  renderRelationships();
  note.textContent=!payload.snapshot?.connected?'앱 상태 미연결':!payload.snapshot.fresh?'앱 확인 만료 · 상태 미확인':'연결됨 · 앱 확인 '+PA.relative(payload.snapshot.observed_at);
 }
@@ -79,6 +102,7 @@ network.on('beforeDrawing',ctx=>{if(!payload)return;const scale=network.getScale
  for(const r of relationRows){const age=Date.now()-Date.parse(r.at);if(r.stage==='search'||age<0||(age>60000&&selectedRelation!==r.id))continue;const a=projectNodes(r.source).find(n=>!nodesDS.get(n.id)?.hidden),b=projectNodes(r.target).find(n=>!nodesDS.get(n.id)?.hidden);if(!a||!b)continue;const pos=network.getPositions([a.id,b.id]);if(!pos[a.id]||!pos[b.id])continue;ctx.save();ctx.strokeStyle='#62a995';ctx.lineWidth=2/scale;ctx.setLineDash([7/scale,5/scale]);ctx.beginPath();ctx.moveTo(pos[a.id].x,pos[a.id].y);ctx.lineTo(pos[b.id].x,pos[b.id].y);ctx.stroke();const angle=Math.atan2(pos[b.id].y-pos[a.id].y,pos[b.id].x-pos[a.id].x),box=network.getBoundingBox(b.id),gap=Math.max(box.right-box.left,box.bottom-box.top)/2+12/scale,tip={x:pos[b.id].x-Math.cos(angle)*gap,y:pos[b.id].y-Math.sin(angle)*gap},head=10/scale;ctx.setLineDash([]);ctx.beginPath();ctx.moveTo(tip.x,tip.y);ctx.lineTo(tip.x-head*Math.cos(angle-.45),tip.y-head*Math.sin(angle-.45));ctx.lineTo(tip.x-head*Math.cos(angle+.45),tip.y-head*Math.sin(angle+.45));ctx.closePath();ctx.fillStyle='#62a995';ctx.fill();ctx.restore();}
 ctx.restore();});
 network.on('afterDrawing',ctx=>{
+ placeSupervisionChips();
  if(!payload)return;const scale=network.getScale();ctx.save();ctx.lineWidth=2.5/scale;ctx.font=`${11/scale}px sans-serif`;ctx.textAlign='center';
  for(const p of payload.projects){const a=PA.view(p);if(scale<.8)continue;if(!['running','waiting'].includes(a.status)&&selected!==p.project_id)continue;
  for(const n of projectNodes(p.project_id)){if(nodesDS.get(n.id)?.hidden)continue;const box=network.getBoundingBox(n.id);if(!box)continue;
@@ -103,6 +127,6 @@ document.addEventListener('graphify-project-selected',e=>{clearRelationSelection
 async function poll(){if(polling)return;polling=true;try{const r=await fetch('/api/workspace',{cache:'no-store'});if(!r.ok)throw Error();payload=await r.json();ensureAnchors();version.textContent='화면 '+PA.VERSION+' · 서버 '+(payload.ui_version||'이전 버전');graphChanged=payload.activity.graph_revision!==G.revision;notice.hidden=payload.ui_version===PA.VERSION&&!graphChanged;notice.replaceChildren();if(!notice.hidden){notice.append(make('span','새 화면 또는 지식 구조가 있습니다. 현재 선택·카메라는 유지됩니다. '));const reload=make('a','최신 그래프 새로 열기');reload.href=location.pathname+location.search;reload.target='_blank';reload.rel='noopener';notice.append(reload);}
  const updates=[];for(const p of payload.projects){const a=PA.view(p),before=prior.get(p.project_id);if(before==='running'&&a.status!=='running'&&a.recent_completion)doneUntil.set(p.project_id,Date.now()+3000);prior.set(p.project_id,a.status);for(const n of projectNodes(p.project_id)){const raw=RAW_NODES.find(r=>r.id===n.id);const title=make('div',`${p.label} · 사각형 / 프로젝트\n${a.label}\n${PA.counts(a)}\n${PA.time(a)}\n${a.agent_note}`);updates.push({id:n.id,title,physics:false});}const legend=document.querySelector(`.project-legend-item[data-project-id="${p.project_id}"] small`);if(legend)legend.textContent=PA.status(a);}
  nodesDS.update(updates);renderCards();renderDetail();if(only.checked||reply.checked)maskActivity();updateMotion();document.dispatchEvent(new CustomEvent('graphify-workspace',{detail:payload}));
- }catch{note.textContent='데이터 연결 실패 · 이전 관찰만 보관 · 현재 상태 확인 불가';if(payload){payload={...payload,snapshot:{...payload.snapshot,fresh:false},projects:payload.projects.map(p=>({...p,activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가',running_chats:null,waiting_chats:null,running_calls:0,tasks:[]}}))};renderCards();renderDetail();}note.textContent='데이터 연결 실패 · 이전 관찰만 보관 · 현재 상태 확인 불가';effect=null;updateMotion();}finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
+ }catch{note.textContent='데이터 연결 실패 · 이전 관찰만 보관 · 현재 상태 확인 불가';if(payload){payload={...payload,snapshot:{...payload.snapshot,fresh:false},projects:payload.projects.map(p=>({...p,supervision:S.stale(p.supervision),activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가',running_chats:null,waiting_chats:null,running_calls:0,tasks:[]}}))};renderCards();renderDetail();}note.textContent='데이터 연결 실패 · 이전 관찰만 보관 · 현재 상태 확인 불가';effect=null;updateMotion();}finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
 poll();
 })();

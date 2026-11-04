@@ -13,6 +13,7 @@ import workspace
 MIRROR = None
 SOURCE_ROOT = None
 APP_SNAPSHOT = None
+SUPERVISION_LINK = None
 ASSETS = Path(__file__).resolve().parent
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ class Handler(BaseHTTPRequestHandler):
         static = {'/': ('workspace.html', 'text/html; charset=utf-8'),
                   '/workspace.css': ('workspace.css', 'text/css; charset=utf-8'),
                   '/workspace_ui.js': ('workspace_ui.js', 'application/javascript'),
+                  '/supervision.js': ('supervision.js', 'application/javascript'),
                   '/workspace_state.js': ('workspace_state.js', 'application/javascript'),
                   '/project_activity.js': ('project_activity.js', 'application/javascript')}
         if route in static:
@@ -49,7 +51,7 @@ class Handler(BaseHTTPRequestHandler):
                 if route == '/api/workspace':
                     if MIRROR:
                         MIRROR.refresh()
-                    payload = workspace.projection(root, APP_SNAPSHOT)
+                    payload = workspace.projection(root, APP_SNAPSHOT, SUPERVISION_LINK)
                     payload['scope'] += ' · 화면 버전 ' + workspace.project_activity.UI_VERSION + ' (활동 영역이 없으면 최신 화면을 새로 여세요)'
                 elif route == '/api/project':
                     payload = workspace.project_detail(root, pid)
@@ -127,7 +129,17 @@ if __name__ == '__main__':
     parser.add_argument('--root', type=Path, default=ROOT)
     parser.add_argument('--source-root', type=Path, help='Readonly live graph/journal root; --root is the separate HTML cache')
     parser.add_argument('--app-snapshot', type=Path, help='Dedicated supported-tool metadata snapshot; collection is external to HTTP')
+    parser.add_argument('--supervision-project', help='Exact registered Graphify project ID')
+    parser.add_argument('--supervision-config', type=Path, help='Explicit Codex automation.toml for the supervisor')
+    parser.add_argument('--supervision-receipt', type=Path, help='Optional minimized supervisor run receipt')
+    parser.add_argument('--supervision-label', help='Short display label for the supervisor chat')
     args = parser.parse_args()
+    if bool(args.supervision_project) != bool(args.supervision_config) or ((args.supervision_receipt or args.supervision_label) and not args.supervision_config):
+        parser.error('Supervision requires both --supervision-project and --supervision-config')
+    if args.supervision_label and (len(args.supervision_label) > 40 or not args.supervision_label.isprintable()):
+        parser.error('Supervision label must be a short printable string')
+    if args.supervision_config:
+        SUPERVISION_LINK = (args.supervision_project, args.supervision_config, args.supervision_receipt, args.supervision_label)
     ROOT = args.root.resolve()
     APP_SNAPSHOT = args.app_snapshot
     if args.source_root:

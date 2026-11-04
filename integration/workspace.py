@@ -13,6 +13,7 @@ import activity
 import backend
 import observations
 import project_activity
+import supervision
 
 SNAPSHOT_TTL = 120
 MAX_EVENTS = 500
@@ -132,7 +133,7 @@ def fold_calls(events, producers, now=None):
     return sorted(rows, key=lambda r: r['seq'], reverse=True)
 
 
-def projection(root, snapshot_path=None):
+def projection(root, snapshot_path=None, supervision_link=None):
     root = Path(root)
     projects = backend.registry(root)
     graph = json.loads(activity.regular(root / 'graphify-out/graph.json'))
@@ -177,6 +178,12 @@ def projection(root, snapshot_path=None):
                      'documents': len({d['relative_path'] for d in documents if d['project_id'] == pid}),
                      'document_nodes': sum(n.get('kind') == 'document' and n.get('project_id') == pid for n in nodes),
                      'lessons': len({n['lesson_id'] for n in nodes if n.get('kind') == 'lesson' and n.get('lesson_id') and pid in n.get('source_projects', [])})})
+    if supervision_link:
+        project_id, config_path, receipt_path, label = supervision_link
+        for row in rows:
+            if row['project_id'] == project_id:
+                row['supervision'] = supervision.projection(project_id, config_path, receipt_path, label=label)
+                break
     return {'schema_version': 2, 'ui_version': project_activity.UI_VERSION, 'served_at': stamp(), 'projects': rows, 'sessions': sessions,
             'calls': calls, 'agents': agents, 'agent_source_connected': snapshot.get('agents_source_connected', False),
             'external_source_connected': False, 'snapshot': {k:v for k,v in snapshot.items() if k not in {'sessions', 'agents'}},
