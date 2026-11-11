@@ -159,7 +159,7 @@ async function search(e){e.preventDefault();const p=project,q=$('knowledge-query
  }catch(e){empty($('search-results'),e.message);}
 }
 async function poll(){if(polling)return;polling=true;try{
- state=await api('/api/workspace');$('ui-version').textContent='화면 '+PA.VERSION+' · 서버 '+(state.ui_version||'이전 버전');
+ state=await api('/api/workspace');globalThis.GraphifyAgentPanel?.render(state.agent_panel ?? null);$('ui-version').textContent='화면 '+PA.VERSION+' · 서버 '+(state.ui_version||'이전 버전');
  $('update-notice').hidden=!state.ui_version||state.ui_version===PA.VERSION;
  if(!$('update-notice').hidden){$('update-notice').replaceChildren(make('span','새 화면을 사용할 수 있습니다.'));const link=make('a','업데이트 열기');link.href=location.pathname+location.search;link.target='_blank';link.rel='noopener';$('update-notice').append(link);}
  const update=buffer.ingest(state.activity),snap=state.snapshot;
@@ -171,7 +171,7 @@ async function poll(){if(polling)return;polling=true;try{
  if(update.reset){queue.clear();selectedEvent=null;detailVersion=null;}
  queue.add((document.hidden?[]:update.fresh).filter(e=>!project||e.project_id===project));if(!effect)drain();
  renderProjects();renderAppSync();renderSelection();save();
- }catch(e){if(state){state={...state,snapshot:{...state.snapshot,fresh:false,fetch_error:true},projects:state.projects.map(p=>({...p,supervision:globalThis.GraphifySupervision?.stale(p.supervision),status:'unknown',activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가 · 서버 연결 실패',running_chats:null,waiting_chats:null,running_calls:0,tasks:[],actions:[]}})),calls:state.calls.map(c=>({...c,status:c.status==='running'?'unknown':c.status}))};renderProjects();renderSelection();renderAppSync();}$('connection').textContent='연결 끊김 · 현재 상태 확인 불가';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
+ }catch(e){globalThis.GraphifyAgentPanel?.render(undefined, true);if(state){state={...state,snapshot:{...state.snapshot,fresh:false,fetch_error:true},projects:state.projects.map(p=>({...p,supervision:globalThis.GraphifySupervision?.stale(p.supervision),status:'unknown',activity:{...PA.view(p),status:'unknown',label:'현재 상태 확인 불가 · 서버 연결 실패',running_chats:null,waiting_chats:null,running_calls:0,tasks:[],actions:[]}})),calls:state.calls.map(c=>({...c,status:c.status==='running'?'unknown':c.status}))};renderProjects();renderSelection();renderAppSync();}$('connection').textContent='연결 끊김 · 현재 상태 확인 불가';$('project-status').textContent='확인 불가 · 마지막 성공 시점의 저장된 기록';for(const b of document.querySelectorAll('.badge[data-status="running"]')){b.dataset.status='unknown';b.textContent=statuses.unknown;}}
  finally{polling=false;clearTimeout(timer);timer=setTimeout(poll,1500);}}
 $('back').addEventListener('click',()=>{project=null;renderSelection();$('project-query').focus();save();});$('refresh').addEventListener('click',()=>{fileVersion=null;detailVersion=null;poll();});$('project-query').addEventListener('input',()=>{if(state)renderProjects();});['active-only','reply-only'].forEach(id=>$(id).addEventListener('change',()=>renderProjects()));
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.tab;renderSelection();save();}));

@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>xGraphify · 프로젝트 상황판</title><link rel="stylesheet" href="/workspace.css">
-<script defer src="/project_activity.js"></script><script defer src="/supervision.js"></script><script defer src="/workspace_state.js"></script><script defer src="/workspace_ui.js"></script></head>
+<html lang="ko" data-astryx-theme="neutral"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>xGraphify · 프로젝트 상황판</title><link rel="stylesheet" href="/astryx/neutral.css"><link rel="stylesheet" href="/astryx/foundation.css"><link rel="stylesheet" href="/workspace.css">
+<script defer src="/project_activity.js"></script><script defer src="/supervision.js"></script><script defer src="/workspace_state.js"></script><script defer src="/agent_panel.js"></script><script defer src="/workspace_ui.js"></script></head>
 <body>
 <header><a class="wordmark" href="/">xGraphify</a><div class="connection-meta"><p id="connection" role="status">연결 확인 중…</p></div><div class="header-actions"><a href="/graph.html">지식 그래프 ↗</a><details id="connection-details"><summary>연결 상세</summary><div class="connection-body"><p id="data-times"></p><p id="ui-version"></p><p id="scope"></p><div id="collection-status"></div><button id="refresh" type="button">데이터 다시 확인</button><details class="collection"><summary id="app-sync-title">채팅과 에이전트 조회 범위</summary><p id="app-sync-note"></p><h3>조회된 채팅</h3><div id="app-sessions" class="bounded-list"></div><h3>현재 채팅의 에이전트</h3><p id="agent-scope"></p><div id="app-agents"></div><h3>상태 변화</h3><div id="app-changes" class="bounded-list"></div></details></div></details></div></header>
-<main><p id="update-notice" class="notice" role="status" hidden></p>
+<main class="workspace-layout"><div class="workspace-content"><p id="update-notice" class="notice" role="status" hidden></p>
 <section id="overview" aria-labelledby="overview-title"><div class="section-head"><h1 id="overview-title">프로젝트</h1><label class="filter"><span class="sr-only">프로젝트 찾기</span><input id="project-query" type="search" placeholder="프로젝트 찾기" autocomplete="off"></label></div>
 <div class="project-toolbar"><div class="controls"><label><input id="active-only" type="checkbox"> 작업 중</label><label><input id="reply-only" type="checkbox"> 답변 필요</label></div><button id="overview-pause" type="button" aria-pressed="false">효과 정지</button></div>
 <section class="active-area" aria-labelledby="active-title"><h2 id="active-title">현재 작업 <span id="active-count"></span></h2><div id="active-projects" aria-label="활동 중인 프로젝트"></div><p id="active-empty" class="muted"></p></section>
@@ -17,4 +17,12 @@
 <div id="knowledge-view" hidden><h2>자료 검색과 학습</h2><p id="search-scope" class="muted"></p><form id="search-form" class="controls"><label>검색어<input id="knowledge-query" required maxlength="120" placeholder="자료나 학습의 주제"></label><label><input type="checkbox" id="candidates"> 검토 전 후보 포함</label><button type="submit">검색</button></form><details class="collection"><summary>검색과 재사용의 차이</summary><p>검색·원문 조회는 채택과 구분합니다. 원문과 적용 조건을 검토한 뒤, 작업에서 사용했음을 별도로 확인한 경우에만 재사용으로 남습니다.</p></details><div id="search-results"></div><h3>최근 학습</h3><div id="recent-lessons"></div><h3>외부 참고자료</h3><p class="muted">외부 참고자료는 아직 연결되지 않았습니다.</p></div>
 <div id="relations-view" hidden><h2>왜 연결되었나요?</h2><p class="muted">항목을 선택하면 출처와 연결 이유를 확인할 수 있습니다.</p><div id="relations"></div></div>
 <section id="evidence" aria-labelledby="evidence-title" hidden><div class="evidence-heading"><h2 id="evidence-title">선택한 근거</h2><button id="close-evidence" type="button">닫기</button></div><pre id="evidence-body" tabindex="0"></pre></section>
-</section></main><footer>xGraphify · 프로젝트에 쌓이는 지식</footer></body></html>
+</section></div>
+<aside id="agent-panel" aria-labelledby="agent-panel-title">
+  <div class="agent-panel-head"><h2 id="agent-panel-title">에이전트</h2><p class="muted">프로젝트별 Codex 채팅 작업</p></div>
+  <p id="agent-panel-note" class="muted"></p>
+  <p id="agent-open-feedback" class="muted" role="status"></p>
+  <section aria-labelledby="agent-current-title"><h3 id="agent-current-title">현재 작업</h3><ul id="agent-current"></ul></section>
+  <section aria-labelledby="agent-last-title"><h3 id="agent-last-title">마지막 작업</h3><ul id="agent-last"></ul></section>
+  <section hidden aria-labelledby="agent-unknown-title"><h3 id="agent-unknown-title">상태 미확인</h3><ul id="agent-unknown"></ul></section>
+</aside></main><footer>xGraphify · 프로젝트에 쌓이는 지식</footer></body></html>

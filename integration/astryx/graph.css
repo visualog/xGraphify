@@ -1,0 +1,108 @@
+/* Astryx Neutral presentation for the served Graphify view.
+   Graph data, project colors and relationship encodings are owned by Graphify. */
+html[data-astryx-theme="neutral"] {
+  --bg: var(--color-background-body);
+  --panel: var(--color-background-surface);
+  --border: var(--color-border);
+  --input-border: var(--color-border-emphasized);
+  --text: var(--color-text-primary);
+  --text-2: var(--color-text-secondary);
+  --text-3: var(--color-text-primary);
+  --muted: var(--color-text-secondary);
+  --count: var(--color-text-secondary);
+  --neighbor-border: var(--color-border-emphasized);
+  --graph-hover: var(--color-overlay-hover);
+  --graph-active: var(--color-overlay-pressed, var(--graph-hover));
+  --graph-focus: var(--color-info);
+
+  [hidden] { display: none !important; }
+  body {
+    font: var(--text-body-weight, 400) var(--text-body-size, .875rem)/1.5 var(--font-family-body, system-ui, sans-serif);
+  }
+  #graph { background: var(--bg); }
+  #graph-key { gap: var(--spacing-5); font-size: var(--text-supporting-size, .75rem); }
+  #graph-project-nav, #sidebar, #graph-header, #activity-panel { background: var(--panel); }
+  #graph-project-nav { padding: var(--spacing-3); }
+  #graph-connection-details[open] { border-radius: var(--radius-element); }
+  #search-wrap, #info-panel, #graph-relationships, #activity-panel { padding: var(--spacing-4); }
+  .graph-activity-head h2, #info-content h2 {
+    font-size: var(--text-heading-2-size);
+    font-weight: var(--text-heading-2-weight);
+    line-height: var(--text-heading-2-leading);
+  }
+  #info-panel h3, #legend-wrap h3, #graph-relationships h2, #cross-controls h2 {
+    font-size: var(--text-heading-4-size);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  a { color: var(--color-text-accent); text-underline-offset: .2em; }
+  button, input, select, summary { font-family: inherit; }
+  :where(button, input, select, a, summary):focus-visible {
+    outline: 2px solid var(--graph-focus);
+    outline-offset: 2px;
+  }
+  #search:focus { border-color: var(--graph-focus); }
+  #search, .cross-select, .activity-controls select {
+    min-height: var(--size-element-lg);
+    padding-inline: var(--spacing-3);
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-element);
+    background: var(--panel);
+    color: var(--text);
+  }
+  #search::placeholder { color: var(--text-2); }
+
+  #graph-all-projects, #graph-pane-tabs button, #theme-wrap button,
+  .cross-button, .activity-controls button, #graph-connection-details > summary {
+    min-height: var(--size-element-md);
+    padding: var(--spacing-1) var(--spacing-2);
+    border: 1px solid var(--input-border);
+    border-radius: var(--radius-element);
+    background: var(--panel);
+    color: var(--text);
+    font-size: var(--text-supporting-size, .75rem);
+    font-weight: var(--font-weight-semibold);
+  }
+  #graph-connection-details > summary { display: flex; align-items: center; }
+  #graph-connection-details > summary::before { content: '›'; margin-inline-end: var(--spacing-2); }
+  #graph-connection-details[open] > summary::before { transform: rotate(90deg); }
+  #graph-all-projects:hover, #graph-pane-tabs button:hover, #theme-wrap button:hover,
+  .cross-button:hover, .activity-controls button:hover, #graph-connection-details > summary:hover,
+  .search-item:hover, .neighbor-link:hover, .legend-item:hover, .project-legend-item:hover,
+  .relationship-row:hover, .activity-row:hover { background: var(--graph-hover); }
+  #graph-pane-tabs button[aria-pressed="true"], #theme-wrap button[aria-pressed="true"],
+  .activity-controls button[aria-pressed="true"] {
+    color: var(--panel);
+    background: var(--text);
+    border-color: var(--text);
+  }
+  .project-legend-item, .relationship-row, .activity-row, .search-item, .legend-item, .neighbor-link {
+    border-radius: var(--radius-inner);
+  }
+  .project-legend-item[aria-pressed="true"], .relationship-row[aria-pressed="true"] {
+    background: var(--graph-active);
+  }
+  .active-node-label {
+    color: var(--text);
+    background: var(--panel);
+    border-color: var(--input-border);
+    border-radius: var(--radius-inner);
+  }
+  .legend-cb, #select-all-cb { appearance: auto; -webkit-appearance: auto; }
+  .legend-cb::after, #select-all-cb::after { display: none; }
+  input[type="checkbox"] { accent-color: var(--graph-focus); }
+  #graph-key i { border-radius: 1px; }
+  #graph-key .circle { border-radius: 50%; }
+
+  @media (max-width: 800px) {
+    #graph-key { gap: var(--spacing-2); padding-inline: var(--spacing-2); }
+    #graph-connection-details[open] {
+      max-width: calc(100vw - var(--spacing-8));
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; }
+  }
+}

@@ -71,6 +71,28 @@ python3.14 -m venv .venv
 테스트 실행 방법과 실제 검증 범위는 [검증 기록](docs/VALIDATION.md)을
 확인하세요.
 
+## 프로젝트 자동 탐색 및 등록 도구
+
+새 로컬 프로젝트나 문서를 발견하고 `input/projects.json`에 안전하게 추가하는 도구(`tools/scan_projects.py`)를 제공합니다. 원본 코드를 수정하지 않고 식별 마커(`package.json`, `AGENTS.md` 등)와 주요 설계 문서를 자동 추출합니다.
+
+```sh
+# 1. 대상 디렉터리 내 프로젝트 탐색 및 미리보기 (dry-run)
+.venv/bin/python -I -B tools/scan_projects.py /path/to/repositories --dry-run
+
+# 2. 특정 단일 프로젝트를 스캔하여 초안 JSON 생성
+.venv/bin/python -I -B tools/scan_projects.py /path/to/my-project --single -o draft-projects.json
+
+# 3. 발견된 프로젝트를 기존 input/projects.json에 중복 없이 안전하게 병합
+.venv/bin/python -I -B tools/scan_projects.py /path/to/repositories --merge
+
+# 4. 저전력 OS 커널 이벤트 기반 실시간 감시 모드 (macOS kqueue + 10초 디바운스 + 수신함)
+.venv/bin/python -I -B tools/scan_projects.py /path/to/repositories --watch
+
+# 5. 수신함(Pending Inbox) 확인 및 승인
+.venv/bin/python -I -B tools/scan_projects.py --list-pending
+.venv/bin/python -I -B tools/scan_projects.py --approve prj-123456789abc  # 또는 --approve all
+```
+
 ## Codex 연결
 
 다음은 **검토용 설정 예시**입니다. 전역·프로젝트 설정에 자동으로 쓰지
